@@ -1,3 +1,4 @@
+import { landingHeight, layout, routes, streetIndex, streetsForMap } from './managementWay'
 import { audBase as audWayBase, audFloor, audOutline, audSolids } from './audWay'
 import { floorAt, frontDatum, shopWalk, westEnabled } from './westWalk'
 /**
@@ -378,6 +379,10 @@ export const NEIGHBORS: Neighbor[] = [
   ...SURVEYED,
 ]
 export const PATHS: PathLine[] = SITE.paths.map(p => ({ id: p.id, kind: p.kind, w: p.w, pts: sitePath(p) }))
+export const streets = layout(PATHS)
+export const managementRoutes = routes(streets)
+export const streetLift = streetIndex(westEnabled ? streets : [])
+if (westEnabled) PATHS.push(...streetsForMap(streets))
 export const AREAS: Area[] = SITE.areas.map(a => ({ id: a.id, kind: a.kind, pts: DORM_IDS.has(a.id) ? a.poly.map(v).map(shiftDorm) : warpLine(a.poly.map(v), true) }))
 if (westEnabled) {
   AREAS.push({ id: 'aud-way', kind: 'plaza', pts: audOutline.map(([x,z]) => ({x,z})) })
@@ -1126,10 +1131,14 @@ function partHeight(s: StairPart, x: number, z: number): number {
  * 天橋下的通道有上下兩層，cur（目前站立高度）較接近哪一層就站在哪一層；未給 cur 時取地面層。
  */
 export function walkHeight(x: number, z: number, cur?: number): number {
+  if (westEnabled && x>145 && x<149 && z>19 && z<28) {
+    const connection=landingHeight(x,z)
+    if (connection !== undefined) return connection
+  }
   const survey = floorAt(x,z,cur)
   if (survey !== undefined) return survey
   const g = groundHeight(x, z)
-  if (!inStairZone(x, z)) return g
+  if (!inStairZone(x, z)) return g + streetLift(x,z)
   const s = stairPartAt(x, z)
   if (!s) return g
   const h = partHeight(s, x, z)

@@ -1,8 +1,8 @@
 import { westEnabled, oldWalks, libraryWalk, studioWalk } from '../campus/westWalk'
-import { AREAS, BUILDINGS, DESTINATION, FOREST, NEIGHBORS, PATHS, ROUTE, TRACK, type Vec2 } from '../campus/data'
+import { AREAS, BUILDINGS, DESTINATION, FOREST, managementRoutes, NEIGHBORS, PATHS, ROUTE, TRACK, type Vec2 } from '../campus/data'
 import { LANDMARKS } from '../campus/landmarks'
 /** 小地圖範圍：前校門至傳播大廈、管院（場景座標） */
-const BOUNDS = { minX: -262, maxX: 300, minZ: -92, maxZ: 128 }
+const BOUNDS = { minX: -262, maxX: 390, minZ: -92, maxZ: 279 }
 export class Minimap {
   private readonly ctx: CanvasRenderingContext2D
   private readonly base: HTMLCanvasElement
@@ -99,7 +99,7 @@ export class Minimap {
     // 道路與步道
     g.lineCap = 'round'
     g.lineJoin = 'round'
-    const pathColor: Record<string, string> = { road: '#ffffff', lane: '#d79b86', footway: '#f0d7c8', steps: '#f0d7c8', covered: '#f0d7c8', tunnel: '#7a6a62' }
+    const pathColor: Record<string, string> = { road: '#ffffff', concrete: '#f4efe4', lane: '#d79b86', footway: '#f0d7c8', steps: '#f0d7c8', covered: '#f0d7c8', tunnel: '#7a6a62' }
     const branches = westEnabled ? [libraryWalk,studioWalk].map(pts => ({kind:'footway',w:3,pts})) : []
     for (const p of [...PATHS.filter(p => !westEnabled || !oldWalks.has(p.id)), ...branches]) {
       g.strokeStyle = pathColor[p.kind]
@@ -113,6 +113,15 @@ export class Minimap {
       })
       g.stroke()
       g.setLineDash([])
+    }
+    if (westEnabled) {
+      g.strokeStyle = '#107573'
+      g.lineWidth = Math.max(1.5, s * 2)
+      for (const path of [managementRoutes.outer, managementRoutes.shortcut]) {
+        g.beginPath()
+        path.forEach((p, i) => i ? g.lineTo(...this.tx(p)) : g.moveTo(...this.tx(p)))
+        g.stroke()
+      }
     }
     // 建築
     for (const b of BUILDINGS) {

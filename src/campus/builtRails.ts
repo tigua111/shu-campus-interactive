@@ -1,3 +1,4 @@
+import { landing } from './managementWay'
 import * as THREE from 'three'
 import type { Rail } from './railCollision'
 import {
@@ -148,6 +149,13 @@ function tunnelRails(out: Rail[]): void {
 
 function worldNativeRails(out: Rail[]): void {
   rampRails(out)
+  if (westEnabled) {
+    const {x,half,start,end,top,bottom}=landing
+    for (const side of [-1,1]) {
+      const u=x+side*(half-.045)
+      out.push([u,top+1,start,u,bottom+1,end,.04])
+    }
+  }
 
   // Northern edge of the native She-Wo timber deck.
   const x0 = -35
@@ -399,6 +407,9 @@ export function builtRails(scene: THREE.Scene): Rail[] {
   const out: Rail[] = []
   // Only native fence meshes still attached after the survey swap.
   for (const group of scene.children) {
+    if (group.name === 'obj:m-ramp') {
+      for (const part of group.children) if (part.userData.railSpans) out.push(...part.userData.railSpans)
+    }
     if (!group.name.startsWith('obj:fence-')) continue
     const spans = group.children[0]?.userData.railSpans as Rail[] | undefined
     if (spans) out.push(...spans)

@@ -1,3 +1,6 @@
+import { addManagementStreet } from './managementStreet'
+import { replaced } from './managementWay'
+import { streetLift } from './data'
 import { inReplacement, inWest, oldWalks, underlay, westEnabled } from './westWalk'
 import * as THREE from 'three'
 import { crownGeometry, hedgeGeometry, palmGeometry, plantMaterial, treeStem } from './foliage'
@@ -224,7 +227,7 @@ function buildField(): Field {
         const body = tp.d < FRONT_GATE.wc - 0.3 ? 1 : smooth01((sd - FRONT_GATE.depth) / 4)
         h = Math.max(h, 10 * lat * body)
       }
-      hill[k] = h
+      hill[k] = streetLift(p.x,p.z,2.4) ? 0 : h
     }
   return { nx, nz, hill, paved }
 }
@@ -675,6 +678,7 @@ export class CampusWorld {
     // 開放地面可步行判定需要視覺山坡高度（geometry.onOpenGround）
     setHillField(hillAt)
     this.addPaths()
+    if (westEnabled) addManagementStreet(scene,this.obstacles)
     this.addSportsGround()
     for (const b of BUILDINGS) {
       // 以質心為樞紐包一層（建築附屬模型以質心為原點掛上去）
@@ -1011,14 +1015,21 @@ export class CampusWorld {
     for (const p of PATHS) {
       // 隧道地坪由 tunnel.ts 依洞內街景另鋪（分格方磚）
       if (p.kind === 'tunnel' || (westEnabled && oldWalks.has(p.id))) continue
+      if (westEnabled && (p.id.startsWith('mg-') || replaced.has(p.id))) continue
       // 行政大樓前上層坡道為灰色斜格紋磚（街景）
       // 校門前車道與過街步道在柏油路面上（斑馬線、人行道鋪面由 gateFront.ts 另畫）
       const kind: PathKind | 'ramp' = p.id === 'ramp-2' ? 'ramp' : p.id === 'gate-walk' || p.id === 'gate-lane' ? 'road' : p.kind
       const points = westEnabled && p.id === 'she-south' ? p.pts.filter(v => v.x > -36) : p.pts
       if (points.length < 2) continue
-      const g = this.ribbon(points, p.w, style[kind].lift)
-      if (!groups.has(kind)) groups.set(kind, [])
-      groups.get(kind)!.push(g)
+      const parts = !westEnabled ? [points] : p.id === 'muzha-e'
+        ? [points.filter(q=>q.x<=202.1),points.filter(q=>q.x>=394.7)]
+        : p.id === 'shiyuan-s' ? [points.filter(q=>q.x<149)] : [points]
+      for (const part of parts) {
+        const lift = westEnabled && (p.id==='c-walk-3'||p.id==='track-north') ? .068 : style[kind].lift
+        const g = this.ribbon(part, p.w, lift)
+        if (!groups.has(kind)) groups.set(kind, [])
+        groups.get(kind)!.push(g)
+      }
     }
     for (const [kind, geos] of groups) {
       const geom = mergeGeometries(geos)
@@ -1067,6 +1078,7 @@ export class CampusWorld {
       const len = routeLength(p.pts)
       for (let s = 4; s < len; s += 9) {
         const { p: q, dir } = samplePath(p.pts, s)
+        if (westEnabled && p.id==='muzha-e' && q.x>200 && q.x<397) continue
         const m = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 4), dash)
         m.rotation.order = 'YXZ'
         m.rotation.set(-Math.PI / 2, Math.atan2(dir.x, dir.z), 0)
@@ -1748,6 +1760,11 @@ export class CampusWorld {
         post.position.set(t, 1.0, -1.5)
         tilt.add(post)
       }
+      // 連續線段對應兩面夾牆，避免在柱距中間穿透或被虛擬圓柱推離入口。
+      if (westEnabled) g.userData.railSpans = [1.5,-1.5].map(off => [
+        A.x+r.x*off-d.x*.3, yA+1, A.z+r.z*off-d.z*.3,
+        B.x+r.x*off+d.x*.3, yB+1, B.z+r.z*off+d.z*.3, off>0?.175:.15,
+      ])
       // 牆外側（小巷面）的禁菸標示
       const cv = document.createElement('canvas')
       cv.width = 96
@@ -1772,7 +1789,7 @@ export class CampusWorld {
       sign.position.set(-L / 2 + 2.5, 0.85, 1.5 + 0.19)
       tilt.add(sign)
       scene.add(g)
-      for (let t = 0; t <= L; t += 1) {
+      if (!westEnabled) for (let t = 0; t <= L; t += 1) {
         for (const off of [1.5, -1.5]) this.obstacles.push({ x: A.x + d.x * t + r.x * off, z: A.z + d.z * t + r.z * off, r: 0.25 })
       }
     })
@@ -2320,7 +2337,7 @@ export class CampusWorld {
     pole.position.set(p.x, y + 2, p.z - 0.1)
     this.scene.add(pole)
     })
-    this.capture('obj:sign-shiyuan', '路牌：試院路', () => {
+    if (!westEnabled) this.capture('obj:sign-shiyuan', '路牌：試院路', () => {
     const shi = this.signPlane(signTexture('試院路', { color: '#ffffff', bg: '#2f6a46', size: 120 }), 3.6, 1)
     const q = { x: BACK_GATE.x + 3, z: BACK_GATE.z - 7 }
     shi.position.set(q.x, groundHeight(q.x, q.z) + 3.6, q.z)
@@ -2451,7 +2468,7 @@ export class CampusWorld {
       for (let i=trees.length-1;i>=0;i--) {
         const t=trees[i]
         const inAudWay = t.x > 91 && t.x < 145 && t.z > 15 && t.z < 22.5
-        if (!inAudWay && !inReplacement(t.x,t.z)) continue
+        if (!inAudWay && !inReplacement(t.x,t.z) && !streetLift(t.x,t.z,.95) && !(Math.abs(t.x-147)<2.6 && t.z>18 && t.z<30)) continue
         const oi=t.obs?this.obstacles.indexOf(t.obs):-1
         if (oi>=0) this.obstacles.splice(oi,1)
         trees.splice(i,1)

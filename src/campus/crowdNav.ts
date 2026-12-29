@@ -1,4 +1,5 @@
-import { TRACK, walkHeight, type Vec2 } from './data'
+import { westEnabled } from './westWalk'
+import { TRACK, managementRoutes, walkHeight, type Vec2 } from './data'
 import { worldRails, type RailIndex } from './railCollision'
 import { insideSolid, isWalkable, type Obstacle } from './geometry'
 import type { CampusZone } from './crowdLines'
@@ -28,6 +29,11 @@ for (const r of map.roads) {
     path = r.path.map(point)
   link(a, b, [...path, stops[b]])
   link(b, a, [...path.reverse(), stops[a]])
+}
+if (westEnabled) {
+  const viaC = managementRoutes.shortcut.filter((_, i, a) => i > 0 && i < a.length-1 && i % 3 === 0)
+  link('back','fountain',[...viaC,stops.fountain])
+  link('fountain','back',[...viaC.reverse(),stops.back])
 }
 // Dijkstra 只在下一堂課改變目的地時執行。所有旅客共用同一條路的不可變座標。
 const cache = new Map<string, Vec2[]>()
