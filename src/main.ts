@@ -5,6 +5,7 @@ import { START, walkHeight } from './campus/data'
 import { LANDMARKS, type Landmark } from './campus/landmarks'
 import { Explorer, type Mode } from './campus/explorer'
 import { insideSolid, isWalkable, onOpenGround, onPaved } from './campus/geometry'
+import { installSurvey } from './campus/surveyCampus'
 import { CampusWorld } from './campus/world'
 import { CinemaTour, type CineExit } from './campus/cinemaTour'
 import { ANGLES, SHOTS, TIMELINE_KEY } from './campus/cinema'
@@ -23,7 +24,7 @@ import { SettingsPanel } from './ui/settingsPanel'
 import { applyDocumentLang, saveLang, t, type Lang } from './i18n'
 import { reloadWithoutLangParam, saveResume, takeResume } from './i18n/resume'
 
-function boot(): void {
+async function boot(): Promise<void> {
   applyDocumentLang()
   const canvas = document.querySelector<HTMLCanvasElement>('#game')!
   const uiRoot = document.querySelector<HTMLElement>('#ui')!
@@ -55,6 +56,7 @@ function boot(): void {
   const labels = new CSS2DRenderer({ element: labelLayer })
 
   const world = new CampusWorld()
+  await installSurvey(world)
   // 陰影貼圖：手機減半；選 2K／4K 畫質時加倍，近看陰影邊緣才不會鋸齒
   const baseShadow = coarse ? 1024 : 2048
   const applyShadowSize = () => {
@@ -503,9 +505,7 @@ function boot(): void {
   window.setTimeout(() => cine.preloadVideo(), 1500)
 }
 
-try {
-  boot()
-} catch (err) {
+void boot().catch((err: unknown) => {
   console.error(err)
   const el = document.getElementById('ui')
   const msg = String((err as Error)?.message ?? err).replace(/[<>&]/g, '')
@@ -520,4 +520,4 @@ try {
 <li>${t('更新顯示卡驅動程式；透過遠端桌面或虛擬機開啟時，請改在一般電腦或手機上開啟。')}</li></ol>
 <p class="fatal-note">${t('學校電腦若由管理員鎖定設定，請聯絡資訊人員。技術訊息：{msg}', { msg })}</p></div></div>`
       : `<div class="fatal">${t('無法啟動 3D 場景：{msg}', { msg })}</div>`
-}
+})

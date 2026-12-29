@@ -1,0 +1,120 @@
+import * as THREE from 'three'
+import type { CampusWorld } from './world'
+import { BUILDINGS } from './data'
+
+type Span = [number, number]
+interface Piece {
+  b: string; k: string; j: number; w: number[]; tris: number
+  p: Span; i: Span; n: Span | null; u: Span | null; c: Span | null; inst: Span | null; ic: Span | null
+  m: { color: number[]; opacity: number; alpha: number; transparent: boolean; depth: boolean; offset: number; rough?: number; metal?: number; side: THREE.Side; uv?: number[]; tex?: string; flip: boolean; wrap: THREE.Wrapping[]; type: string }
+}
+interface Pack { pieces: Piece[]; images: Record<string,Span> }
+// Replace architectural meshes only. The 1F passage, lift, tour points and walkable stair profiles keep their original world coordinates.
+export const replacements = {
+  east: { buildings: ['A','C','V'], objects: ['track','court-tennis','court-court-e','hoop-1','hoop--1','fence-tennis','fence-track-se'] },
+  library: { buildings: ['ADM','G','L','L1'], objects: ['adm-porch'] },
+  court: { buildings: ['R','S','SW','SE'], objects: ['R-tower','R-balcony','R-arcade','S-bay','S-tower','S-prisms','S-tower-glass','SW-planter','SE-portal','SE-bridges','SE-hall','she-tanks','she-tent','she-west-stair','she-gate-props','yanlun-statue'] },
+  south: { buildings: ['B','T','D1','D2','D3'], objects: [] },
+}
+type Key = keyof typeof replacements
+
+async function image(blob: Blob) {
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return img
+  } finally { URL.revokeObjectURL(url) }
+}
+async function load(name: Key) {
+  const response = await fetch(`./campus/${name}.bin`)
+  if (!response.ok || !response.body) throw new Error(`${name} : ${response.status}`)
+  const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  const size = new DataView(buffer).getUint32(0,true)
+  const pack: Pack = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,size)))
+  const off = 4 + size
+  const floats = ([p,n]:Span) => new Float32Array(buffer,off+p,n/4)
+  const bytes = ([p,n]:Span) => new Uint8Array(buffer,off+p,n)
+  const group = new THREE.Group()
+  group.name = 'survey:' + name
+  const images = new Map<string,HTMLImageElement>()
+  await Promise.all(Object.entries(pack.images).map(async ([key,r]) => {
+    images.set(key,await image(new Blob([bytes(r)],{type:'image/webp'})))
+  }))
+  const materials = new Map<string,THREE.Material>()
+  let triangles = 0
+  for (const piece of pack.pieces) {
+    if (piece.b === 'NS') continue // A perimeter wall, not the residence's complete shell.
+    const g = new THREE.BufferGeometry()
+    const count = piece.p[1]/12
+    g.setAttribute('position',new THREE.BufferAttribute(floats(piece.p),3))
+    const [i,length] = piece.i
+    const index = count > 65535 ? new Uint32Array(buffer,off+i,length/4) : new Uint16Array(buffer,off+i,length/2)
+    g.setIndex(new THREE.BufferAttribute(index,1))
+    if (piece.n) g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(buffer,off+piece.n[0],piece.n[1]),3,true))
+    else g.computeVertexNormals()
+    if (piece.u) g.setAttribute('uv',new THREE.BufferAttribute(floats(piece.u),2))
+    if (piece.c) g.setAttribute('color',new THREE.BufferAttribute(bytes(piece.c),piece.c[1]/count,true))
+    const m = piece.m
+    const id = JSON.stringify([m,!!piece.c,!!piece.u])
+    let material = materials.get(id)
+    if (!material) {
+      let map: THREE.Texture | null = null
+      if (piece.u && m.tex) {
+        map = new THREE.Texture(images.get(m.tex))
+        map.colorSpace = THREE.SRGBColorSpace
+        map.wrapS = m.wrap[0]; map.wrapT = m.wrap[1]; map.flipY = m.flip
+        if (m.uv) { map.matrixAutoUpdate = false; map.matrix.fromArray(m.uv) }
+        map.needsUpdate = true
+      }
+      const style = { map, color: new THREE.Color().fromArray(m.color ?? [1,1,1]), side: m.side,
+        vertexColors: !!piece.c, opacity: m.opacity, transparent: m.transparent, alphaTest: m.alpha,
+        depthWrite: m.depth, polygonOffset: !!m.offset, polygonOffsetFactor: m.offset, polygonOffsetUnits: m.offset }
+      material = m.type === 'MeshBasicMaterial' ? new THREE.MeshBasicMaterial(style) : new THREE.MeshStandardMaterial({ ...style, roughness: m.rough ?? 0.8, metalness: m.metal ?? 0, envMapIntensity: 0.64 })
+      materials.set(id,material)
+    }
+    let object: THREE.Mesh
+    if (piece.inst) {
+      const instance = new THREE.InstancedMesh(g,material,piece.inst[1]/64)
+      instance.instanceMatrix.array.set(floats(piece.inst))
+      if (piece.ic) instance.instanceColor = new THREE.InstancedBufferAttribute(bytes(piece.ic),3,true)
+      instance.computeBoundingSphere()
+      object = instance
+    } else object = new THREE.Mesh(g,material)
+    object.matrix.fromArray(piece.w)
+    object.matrix.decompose(object.position,object.quaternion,object.scale)
+    object.matrixAutoUpdate = false
+    object.castShadow = !m.transparent && m.type !== 'MeshBasicMaterial'
+    object.receiveShadow = true
+    object.name = `${piece.b}/${piece.k}/${piece.j}`
+    object.userData.bid = piece.b
+    object.userData.num = BUILDINGS.find(b => b.id === piece.b)?.num
+    group.add(object)
+    triangles += piece.tris
+  }
+  if (!group.children.length) throw new Error('Empty campus section: '+name)
+  group.userData.triangles = triangles
+  return group
+}
+
+export async function installSurvey(world: CampusWorld) {
+  if (new URLSearchParams(location.search).get('campus') === 'original') return
+  const status: Record<string,number> = {}
+  world.scene.userData.survey = status
+  await Promise.all((Object.keys(replacements) as Key[]).map(async key => {
+    try {
+      const group = await load(key)
+      // Detached solids remain as lightweight label-ray proxies, never raycast the millions of decorative triangles.
+      const r = replacements[key]
+      for (const id of r.buildings) {
+        const pivot = world.buildingPivots.get(id)!
+        pivot.updateMatrixWorld(true)
+        pivot.removeFromParent()
+      }
+      for (const id of r.objects) world.scene.getObjectByName('obj:'+id)?.removeFromParent()
+      world.scene.add(group)
+      status[key] = group.userData.triangles
+    } catch (e) { status[key] = 0; console.warn(`Campus ${key}: using original`, e) }
+  }))
+}

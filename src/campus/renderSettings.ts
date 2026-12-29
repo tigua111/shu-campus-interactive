@@ -38,7 +38,7 @@ export const TOUR_PLAYS: readonly { id: TourPlay; label: string }[] = [
   { id: 'video', label: t('影片') },
   { id: 'live', label: t('即時 3D') },
 ]
-export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, music: true, tour: 'video' }
+export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, music: true, tour: 'live' }
 
 const KEY = 'shucampus.render'
 
