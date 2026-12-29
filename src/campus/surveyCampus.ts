@@ -1,3 +1,4 @@
+import { finishShops } from './shopInterior'
 import * as THREE from 'three'
 import type { CampusWorld } from './world'
 import { BUILDINGS } from './data'
@@ -125,4 +126,5 @@ export async function installSurvey(world: CampusWorld) {
       status[key] = 0; console.warn(`Campus ${key}: using original`, e)
     }
   }))
+  if (status.west) finishShops(world.scene)
 }

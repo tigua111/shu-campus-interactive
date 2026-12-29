@@ -88,6 +88,7 @@ export function pushOutOfPolygon(p: Vec2, poly: Vec2[], r: number): Vec2 {
 }
 
 export interface Obstacle {
+  minFloor?: number
   x: number
   z: number
   r: number
@@ -237,11 +238,12 @@ export function isWalkable(p: Vec2, radius = 0.4): boolean {
  * 改用約略腿部的 0.35 m，讓玩家能貼近長椅、跳過紅龍柱。
  */
 export const LOW_BODY_R = 0.35
-export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[] = [], skip?: (o: Obstacle) => boolean): Vec2 {
+export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[] = [], skip?: (o: Obstacle) => boolean, floor?: number): Vec2 {
   // 障礙點（樹幹、燈柱、欄杆…）數量上千：先篩出目的地附近的，再反覆推擠。
   // skip：跳躍中腳底已高過低矮物件頂面時略過該物件（由 Explorer 判斷）。
   const near: Obstacle[] = []
   for (const o of extra) {
+    if (floor !== undefined && o.minFloor !== undefined && floor < o.minFloor) continue
     if (skip && o.h !== undefined && skip(o)) continue
     const lim = o.r + radius + 3
     if (Math.abs(to.x - o.x) < lim && Math.abs(to.z - o.z) < lim) near.push(o)
@@ -261,6 +263,7 @@ export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[
       }
     }
     if (Math.hypot(q.x - p.x, q.z - p.z) > 2.5) return null
+    if (floor !== undefined && inWest(q.x,q.z)) return floorAt(q.x, q.z, floor) !== undefined ? q : null
     return (onPaved(q) || onOpenGround(q)) && !insideSolid(q) ? q : null
   }
   return solve(to) ?? solve({ x: to.x, z: from.z }) ?? solve({ x: from.x, z: to.z }) ?? from

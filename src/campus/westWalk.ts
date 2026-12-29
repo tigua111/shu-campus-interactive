@@ -1,3 +1,4 @@
+import { lowerShop, shopLocal } from './shopWalk'
 import { gunzipSync } from 'three/examples/jsm/libs/fflate.module.js'
 import grid from './westLevels.json'
 import type { Vec2 } from './data'
@@ -26,6 +27,11 @@ export function floorAt(x:number,z:number,feet?:number):number|undefined {
   if (!inWest(x,z)) return undefined
   const i = Math.round((x+182)*5) + Math.round((z+60)*5)*grid.nx
   const first = levels[i], second = levels[i+plane]
+  // 入口與商店內部低於行政樓平台約 5.5 m。無指定樓層的既有地標仍優先停在原平台。
+  if (feet !== undefined ? feet < 29 : (!first && !second || first > 0 && first < 2100)) {
+    const shop = lowerShop(x, z)
+    if (shop !== undefined) return shop ?? undefined
+  }
   if (!first && !second) return undefined
   const y = (feet ?? 0) - 7.85
   const cm = !first || (second && Math.abs(second - y*100) < Math.abs(first - y*100)) ? second : first
@@ -45,6 +51,8 @@ export function underlay(x:number,z:number,base:number) {
   const a=x+172, b=z-40
   if ((a+6.7)*.75-(b+1.4)*.66<-.2 && a<2) return base
   // 舊網格每個三角形橫跨數公尺，不能用圖書館梯面或商店屋頂作為底土高度。
+  const {u,v} = shopLocal(x,z)
+  if (u > -6 && u < 24 && v > -15 && v < 4.8) return Math.min(base, 21.5)
   if (a>22 && a<76 && b < -0.52*a-6 && b > -0.52*a-31) return Math.min(base, 21.5)
   if (a>43 && a<78 && b < -69) return Math.min(base, 29)
   if (a>76 && a<105 && b < -55 && b > -88) return Math.min(base, 21.3)

@@ -105,7 +105,7 @@ describe('新校內地形與模型一致', () => {
     const { x, z } = fromWest(45, -39.6)
     const shop = walkHeight(x, z, 25.8)
     const deck = walkHeight(x, z, 31.6)
-    expect(shop).toBeCloseTo(25.75, 1)
+    expect(shop).toBeCloseTo(26.2, 2)
     expect(deck - shop).toBeGreaterThan(5)
     expect(walkHeight(x, z, deck)).toBe(deck)
     expect(walkHeight(x, z, shop)).toBe(shop)

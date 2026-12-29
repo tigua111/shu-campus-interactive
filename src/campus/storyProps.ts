@@ -544,7 +544,7 @@ function addCar(ctx: PlazaCtx, out: StoryProps): void {
     const obs: Obstacle[] = []
     for (let k = -2; k <= 2; k++) {
       const x = (k / 2) * (CAR_L / 2 - 0.85)
-      obs.push({ x: p.x + dir.x * x, z: p.z + dir.z * x, r: 1.0 })
+      obs.push({ x: p.x + dir.x * x, z: p.z + dir.z * x, r: 1.0, minFloor: westEnabled ? 29 : undefined })
     }
     ctx.obstacles.push(...obs)
     out.car = { audi, roofAnchor }

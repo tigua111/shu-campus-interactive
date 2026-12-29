@@ -367,7 +367,7 @@ export class Explorer {
     }
     if (Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.001) {
       const to = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
-      let next = resolveMove(this.pos, to, 0.9, this.obstacles, this.skipLow)
+      let next = resolveMove(this.pos, to, 0.9, this.obstacles, this.skipLow, this.floorY)
       if (inWest(next.x,next.z) || inWest(this.pos.x,this.pos.z)) next = westStep(this.pos,next,this.floorY)
       if (this.moveFilter) next = this.moveFilter(this.pos, next)
       this.pos = inStairZone(next.x, next.z) || inStairZone(this.pos.x, this.pos.z) ? this.stepLimit(this.pos, next) : next
