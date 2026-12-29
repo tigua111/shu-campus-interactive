@@ -1,3 +1,4 @@
+import { finishWestForest } from './westForest'
 import { finishLibrary } from './libraryLanding'
 import { finishBrickFoot } from './brickFoot'
 import { finishShops } from './shopInterior'
@@ -168,6 +169,7 @@ export async function installSurvey(world: CampusWorld) {
     finishLibrary(world.scene)
     installAffairsDoor(world.scene)
     moveStairLamp(world.scene)
+    finishWestForest(world.scene)
   }
   const rails = builtRails(world.scene)
   for (const key of Object.keys(surveyRails) as Key[]) if (status[key]) rails.push(...surveyRails[key])
