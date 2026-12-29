@@ -657,14 +657,15 @@ export class CampusWorld {
 
   constructor() {
     const scene = this.scene
-    scene.fog = new THREE.Fog(0xdfe8ec, 320, 1700)
+    scene.fog = new THREE.Fog(0xd5e3ed, 195, 1360)
     this.addSky()
     scene.add(new THREE.HemisphereLight(0xe4f0ff, 0x5d7a45, 1.7))
-    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6)
+    this.sun = new THREE.DirectionalLight(0xffefd9, 2.35)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(2048, 2048)
-    this.sun.shadow.bias = -0.0005
-    this.sun.shadow.normalBias = 0.4
+    this.sun.shadow.bias = -0.000042
+    this.sun.shadow.normalBias = 0.052
+    this.sun.shadow.radius = 1.5
     scene.add(this.sun, this.sun.target)
     this.setShadowFocus(START.pos.x, START.pos.z, false)
 
@@ -777,6 +778,8 @@ export class CampusWorld {
     }
     const p = SHADOW_P.set(x, groundHeight(x, z), z)
     const texel = (2 * size) / this.sun.shadow.mapSize.x
+    this.sun.shadow.normalBias = Math.max(0.035, texel * 0.54)
+    this.sun.shadow.bias = -Math.max(0.000024, texel * 0.00037)
     for (const axis of [SUN_RIGHT, SUN_UP]) {
       const a = p.dot(axis)
       p.addScaledVector(axis, Math.round(a / texel) * texel - a)
@@ -2460,9 +2463,30 @@ export class CampusWorld {
       else col.setHSL(0.24 + r() * 0.08, 0.4 + r() * 0.18, 0.16 + r() * 0.08)
       crown.setColorAt(i, col)
     })
-    trunk.castShadow = crown.castShadow = true
-    crown.receiveShadow = true
-    this.scene.add(trunk, crown)
+    // 保留原來的實例順序與色彩，分區後主鏡頭和日照相機可各自剔除整片樹林。
+    const cells = new Map<string, number[]>()
+    normal.forEach((t, i) => {
+      const key = `${Math.floor(t.x / 84)}:${Math.floor(t.z / 84)}`
+      if (!cells.has(key)) cells.set(key, [])
+      cells.get(key)!.push(i)
+    })
+    for (const ids of cells.values()) {
+      for (const source of [trunk, crown]) {
+        const chunk = new THREE.InstancedMesh(source.geometry, source.material, ids.length)
+        chunk.name = source === crown ? 'tree-leaf' : 'tree-trunk'
+        chunk.castShadow = chunk.receiveShadow = true
+        ids.forEach((id, i) => {
+          source.getMatrixAt(id, m)
+          chunk.setMatrixAt(i, m)
+          if (source === crown) {
+            source.getColorAt(id, col)
+            chunk.setColorAt(i, col)
+          }
+        })
+        chunk.computeBoundingSphere()
+        this.scene.add(chunk)
+      }
+    }
 
     if (palms.length) {
       const pTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.28, 10, 6), new THREE.MeshLambertMaterial({ color: 0x9a8f7f }), palms.length)

@@ -1,108 +1,194 @@
 import * as THREE from 'three'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
-import { SplitRenderPass } from './depthSplit'
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
+import { renderSplit } from './depthSplit'
+import { ActorMotion } from './actorMotion'
+import { FrameHistory, jitterCycle, workingScale } from './frameHistory'
+import { vertex, gather, diffuseGlow, resolve, finish } from './lensShaders'
 
-/**
- * 電影感自動導覽的後製濾鏡：在色調映射與 sRGB 轉換之後（顯示色域）調色。
- * - S 曲線對比、略降飽和；暗部偏青、亮部偏暖（節制的 teal & orange）
- * - 黑位微抬、高光略壓（底片質感）
- * - 暗角、邊緣輕微色差、每幀變化的細顆粒（1 個 CSS 像素大小，不受螢幕倍率影響）
- * 只在導覽中使用；一般步行／俯瞰仍直接 renderer.render()，不多花 GPU。
- */
-const FilmGradeShader = {
-  name: 'FilmGradeShader',
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    uRes: { value: new THREE.Vector2(1, 1) },
-    uTime: { value: 0 },
-    uStrength: { value: 1 },
-    uGrain: { value: 0.045 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform vec2 uRes;
-    uniform float uTime;
-    uniform float uStrength;
-    uniform float uGrain;
-    varying vec2 vUv;
-    float hash(vec2 p) {
-      p = fract(p * vec2(443.897, 441.423));
-      p += dot(p, p.yx + 19.19);
-      return fract((p.x + p.y) * p.x);
-    }
-    void main() {
-      vec2 d = vUv - 0.5;
-      vec2 da = d * vec2(uRes.x / uRes.y, 1.0);
-      float r = length(da);
-      // 邊緣輕微色差
-      vec2 ca = d * (0.0018 + 0.0045 * r * r);
-      vec3 src = texture2D(tDiffuse, vUv).rgb;
-      vec3 col = vec3(texture2D(tDiffuse, vUv - ca).r, src.g, texture2D(tDiffuse, vUv + ca).b);
-      // S 曲線對比與略降飽和
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.30);
-      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(l), col, 0.88);
-      // 冷暖分離：暗部偏青、亮部偏暖
-      col += vec3(-0.014, 0.008, 0.032) * (1.0 - smoothstep(0.0, 0.55, l));
-      col += vec3(0.050, 0.020, -0.034) * smoothstep(0.45, 1.0, l);
-      // 底片：黑位微抬、高光略壓
-      col = col * 0.952 + 0.016;
-      // 暗角
-      col *= mix(0.60, 1.0, smoothstep(1.12, 0.32, r));
-      // 細顆粒（暗部較明顯）
-      float n = hash(floor(vUv * uRes) + fract(uTime * 7.31) * 97.0) - 0.5;
-      col += n * uGrain * (1.0 - 0.6 * l);
-      gl_FragColor = vec4(mix(src, clamp(col, 0.0, 1.0), uStrength), 1.0);
-    }`,
-}
+const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })
 
+/** All interactive cameras draw one continuous logarithmic depth range. Unlike
+ * the split compatibility pass this preserves distant depth for reprojection.
+ * Input and both history targets remain scene-linear, never display encoded. */
 export class FilmGrade {
-  private readonly composer: EffectComposer
-  private readonly grade: ShaderPass
-  private msaa: number
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, msaa: number) {
-    this.msaa = msaa
-    const size = renderer.getSize(new THREE.Vector2())
-    const pr = renderer.getPixelRatio()
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, size.x * pr), Math.max(1, size.y * pr), { type: THREE.HalfFloatType, samples: msaa })
-    this.composer = new EffectComposer(renderer, rt)
-    // 深度分段繪製（見 depthSplit.ts）
-    this.composer.addPass(new SplitRenderPass(scene, camera))
-    this.composer.addPass(new OutputPass())
-    this.grade = new ShaderPass(FilmGradeShader)
-    this.composer.addPass(this.grade)
-    this.setSize(size.x, size.y, pr)
+  private color = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+  })
+  private previous = target()
+  private current = target()
+  private fx = target()
+  private glow = target()
+  private actors = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    format: THREE.RGFormat,
+    depthBuffer: false,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+  })
+  private tracking: ActorMotion | undefined
+  private lastVP = new THREE.Matrix4()
+  private history = new FrameHistory()
+  private quad = new FullScreenQuad()
+  private uniforms = {
+    hdr: { value: this.color.texture },
+    zTex: { value: this.color.depthTexture },
+    fxTex: { value: this.fx.texture },
+    glowTex: { value: this.glow.texture },
+    historyTex: { value: this.previous.texture },
+    motionTex: { value: null as THREE.Texture | null },
+    px: { value: new THREE.Vector2() },
+    invFocal: { value: new THREE.Vector2() },
+    jitter: { value: new THREE.Vector2() },
+    reprojection: { value: new THREE.Matrix4() },
+    logFar: { value: 1 },
+    valid: { value: false },
+    hasMotion: { value: false },
+    phase: { value: 0 },
+    shutter: { value: 0 },
+    tour: { value: 0 },
+    aerial: { value: 0 },
+    lite: { value: false },
   }
-  setSize(w: number, h: number, pixelRatio: number): void {
-    this.composer.setPixelRatio(pixelRatio)
-    this.composer.setSize(w, h)
-    this.grade.uniforms.uRes.value.set(w, h)
+  private passes = [gather, diffuseGlow, resolve, finish].map(
+    (fragmentShader, i) =>
+      new THREE.ShaderMaterial({
+        name: ['Contact', 'Bloom', 'Temporal', 'Display'][i],
+        uniforms: this.uniforms,
+        vertexShader: vertex,
+        fragmentShader,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.NoBlending,
+        toneMapped: i === 3,
+      }),
+  )
+  private shadowAge = 0
+  private checked = false
+  private compact = false
+  enabled: boolean
+  constructor(
+    private renderer: THREE.WebGLRenderer,
+    private scene: THREE.Scene,
+    private camera: THREE.PerspectiveCamera,
+    private coarse: boolean,
+    private reduced: boolean,
+  ) {
+    this.enabled =
+      renderer.capabilities.logarithmicDepthBuffer &&
+      (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))
+    if (this.enabled && !coarse) this.tracking = new ActorMotion(scene)
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.checked = false
+      this.reset()
+    })
   }
-  /** 改變多重取樣數（釋放緩衝，下一次算圖時依新設定重建） */
-  setSamples(n: number): void {
-    if (n === this.msaa) return
-    this.msaa = n
-    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      rt.samples = n
-      rt.dispose()
+  get stats() {
+    return {
+      hdr: this.enabled,
+      frames: this.history.frames,
+      velocity: this.uniforms.hasMotion.value,
+      shutter: this.uniforms.shutter.value,
+      lite: this.compact,
+      internal: [this.color.width, this.color.height],
     }
   }
-  render(time: number, strength: number): void {
-    this.grade.uniforms.uTime.value = time
-    this.grade.uniforms.uStrength.value = strength
-    this.composer.render()
+  reset() {
+    this.history.reset()
   }
-  dispose(): void {
-    this.composer.renderTarget1.dispose()
-    this.composer.renderTarget2.dispose()
-    this.composer.dispose()
+  resize(economy: boolean) {
+    this.compact = economy
+    this.uniforms.lite.value = economy
+    const { width, height } = this.renderer.domElement
+    const s = workingScale(width, height, this.coarse)
+    const w = Math.max(1, Math.floor(width * s)),
+      h = Math.max(1, Math.floor(height * s))
+    for (const rt of [this.color, this.previous, this.current]) rt.setSize(w, h)
+    this.actors.setSize(!this.tracking || economy ? 1 : w, !this.tracking || economy ? 1 : h)
+    const down = economy ? 3 : 2
+    this.fx.setSize(Math.ceil(w / down), Math.ceil(h / down))
+    this.glow.setSize(Math.ceil(w / 6), Math.ceil(h / 6))
+    this.uniforms.px.value.set(1 / w, 1 / h)
+    this.checked = false
+    this.reset()
+  }
+  private bind(rt: THREE.WebGLRenderTarget | null) {
+    this.renderer.setRenderTarget(rt)
+    if (!this.checked && rt) {
+      const gl = this.renderer.getContext()
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete HDR framebuffer')
+    }
+  }
+  private pass(index: number, rt: THREE.WebGLRenderTarget | null) {
+    this.bind(rt)
+    this.quad.material = this.passes[index]
+    this.quad.render(this.renderer)
+  }
+  render(dt: number, mode: string) {
+    if (this.enabled) {
+      try {
+        this.compose(dt, mode)
+        return
+      } catch (error) {
+        this.renderer.setRenderTarget(null)
+        this.enabled = false
+        for (const rt of [this.color, this.previous, this.current, this.fx, this.glow, this.actors]) rt.dispose()
+        console.warn('無法建立 HDR 畫面，已切換為直接繪製', error)
+      }
+    }
+    renderSplit(this.renderer, this.scene, this.camera)
+  }
+  private compose(dt: number, mode: string) {
+    const c = this.camera,
+      u = this.uniforms,
+      r = this.renderer
+    c.updateMatrixWorld()
+    const ok = this.history.advance(c, mode, dt)
+    u.valid.value = ok
+    u.tour.value = mode === 'tour' ? 1 : 0
+    u.aerial.value = mode === 'overview' ? 1 : 0
+    u.shutter.value =
+      ok && !this.reduced && !this.compact ? Math.min(0.65, (mode === 'tour' ? 0.0075 : 0.0048) / Math.max(dt, 0.001)) : 0
+    u.logFar.value = Math.log2(1 + c.far)
+    u.reprojection.value.multiplyMatrices(this.lastVP, c.matrixWorld)
+    const m = c.projectionMatrix.elements,
+      x = m[8],
+      y = m[9]
+    u.invFocal.value.set(1 / m[0], 1 / m[5])
+    const index = (this.history.frames - 2 + jitterCycle.length) % jitterCycle.length
+    const j = u.jitter.value.set(0, 0)
+    if (ok) j.copy(jitterCycle[index]).multiply(u.px.value)
+    u.phase.value = ok ? index * 0.618034 : 0
+    m[8] = x - 2 * j.x
+    m[9] = y - 2 * j.y
+    c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
+    // The sun is fixed. Reuse the last stabilised shadow map at high refresh rates;
+    // camera cuts and resizing always force a refresh, even on mobile.
+    this.shadowAge += dt
+    const auto = r.shadowMap.autoUpdate
+    if (ok && this.shadowAge < (this.compact ? 1 / 22 : 1 / 32)) r.shadowMap.autoUpdate = false
+    else this.shadowAge = 0
+    try {
+      this.bind(this.color)
+      r.render(this.scene, c)
+      u.hasMotion.value = !this.compact && !!this.tracking?.draw(r, c, this.color.depthTexture!, this.lastVP, ok, this.actors)
+      u.motionTex.value = u.hasMotion.value ? this.actors.texture : null
+    } finally {
+      r.shadowMap.autoUpdate = auto
+      m[8] = x
+      m[9] = y
+      c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
+    }
+    this.lastVP.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)
+    u.historyTex.value = this.previous.texture
+    this.pass(0, this.fx)
+    this.pass(1, this.glow)
+    this.pass(2, this.current)
+    u.historyTex.value = this.current.texture
+    this.pass(3, null)
+    this.checked = true
+    const swap = this.previous
+    this.previous = this.current
+    this.current = swap
   }
 }

@@ -1,0 +1,54 @@
+daylight.hdr — source and processing record
+
+Source asset
+------------
+Poly Haven — Sunny Country Road HDRI
+Asset page: https://polyhaven.com/a/sunny_country_road
+Official metadata: https://api.polyhaven.com/info/sunny_country_road
+Official file list: https://api.polyhaven.com/files/sunny_country_road
+Downloaded source (1K Radiance HDR):
+https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/sunny_country_road_1k.hdr
+
+The Poly Haven asset page identifies this as an outdoor, midday, partly-cloudy,
+high-contrast, unclipped HDRI. Poly Haven's license page states that its HDRIs
+are CC0 / effectively public domain, may be used for any purpose, and may be
+redistributed or embedded without attribution:
+https://polyhaven.com/license
+
+Original source checks
+----------------------
+Official API MD5: 44ccb5e272510f49e34835cd3f2a4c1c
+Downloaded source SHA-256: e19e22dbfed0b5009ec98bb975ba58771c05ba692a3db992da5c0356dbed6f72
+
+Derived asset
+-------------
+File: daylight.hdr
+Format: Radiance 32-bit RLE RGBE, 1024 x 512 (1K equirectangular)
+Derived SHA-256: c7cb9d7ff5d65bdc9d327ef02fb1fa434baa328a84557e337590a690ec4aee5f
+The source remains true HDR: the derived radiance range is approximately
+0.002696 to 30,855.9 linear, with no 8-bit conversion or clipping. To avoid
+duplicating the separately supplied directional sun, only the bright sun and
+halo were smoothly compressed: luminance 4 to 1024 and above, with a 42%
+maximum reduction. The peak changed from approximately 49,260.5 to 28,571.1.
+The normal sky/cloud radiance was not globally crushed.
+
+Runtime/API notes
+-----------------
+src/campus/daylight.ts exports:
+  installDaylight(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promise<void>
+
+It loads the HDR with Vite's ?url import and THREE HDRLoader, creates the PBR
+PMREM environment, and replaces the existing radius-1100 world.addSky() material
+with an upper-hemisphere-only equirectangular shader. The lower hemisphere fades
+to the existing fog colour, so the source road/grass cannot appear below the
+campus horizon. The source hot spot is rotated so its brightest pixel aligns to
+SUN_OFFSET = (-140, 260, 110); the same rotation is assigned to
+scene.environmentRotation for PBR reflections and diffuse lighting. Install
+errors leave the original sky/environment and lights unchanged.
+
+Runtime adaptations
+-------------------
+The shipped file retains its listed dynamic range. During decoding, RGB
+radiance above 32 is scaled down together to separate the sun from indirect
+lighting. The visible background samples clear sky in place of distant
+trees. Three.js applies the inverse environment rotation when sampling.

@@ -144,15 +144,7 @@ function glazing(type: string) {
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = 4
   const mat = new THREE.MeshPhongMaterial({ map, specular: 0x3c454a, shininess: 48 })
-  mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      float grazing = pow(1. - clamp(dot(normalize(vViewPosition),normal),0.,1.), 3.);
-      outgoingLight = mix(outgoingLight, vec3(.35,.47,.57), .4 * grazing);
-      #include <opaque_fragment>`,
-    )
-  }
+  mat.userData.pbrGlass = true
   glass.set(type, mat)
   return mat
 }

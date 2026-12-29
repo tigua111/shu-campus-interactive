@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 
 /**
  * 深度分段繪製：先畫遠景（DEPTH_SPLIT 公尺到遠裁切面），清掉深度後再畫近景（近裁切面到 DEPTH_SPLIT）。
@@ -54,20 +53,5 @@ export function renderSplit(renderer: THREE.WebGLRenderer, scene: THREE.Scene, c
     camera.updateProjectionMatrix()
     renderer.autoClear = autoClear
     renderer.shadowMap.autoUpdate = shadowAuto
-  }
-}
-
-/** EffectComposer 用的分段 RenderPass（電影導覽濾鏡） */
-export class SplitRenderPass extends Pass {
-  constructor(
-    private readonly scene: THREE.Scene,
-    private readonly camera: THREE.PerspectiveCamera,
-  ) {
-    super()
-    this.needsSwap = false
-  }
-  render(renderer: THREE.WebGLRenderer, _writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
-    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer)
-    renderSplit(renderer, this.scene, this.camera)
   }
 }

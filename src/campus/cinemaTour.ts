@@ -3,10 +3,9 @@ import themeUrl from '../assets/tour-theme.mp3?url'
 import { CINE_TOTAL, END_CARD, INTRO_DARK, TIMELINE_KEY, TITLE, cinePose } from './cinema'
 import TOUR_VIDEO from './tourVideo.json'
 import type { Explorer, ExplorerSnapshot } from './explorer'
-import { FilmGrade } from './filmGrade'
+import type { FilmGrade } from './filmGrade'
 import type { CampusWorld } from './world'
 import { CinemaOverlay } from '../ui/cinemaOverlay'
-import { renderSplit } from './depthSplit'
 import { VideoPreloader } from './tourPreload'
 
 /** 退出後要去哪裡：back 回到進入前的模式；walk／overview 直接切到該模式；reset 回校門口步行 */
@@ -50,11 +49,10 @@ function canPlayVideo(): boolean {
 }
 
 export interface CinemaTourOptions {
-  renderer: THREE.WebGLRenderer
+  pipeline: FilmGrade
   world: CampusWorld
   explorer: Explorer
   host: HTMLElement
-  coarse: boolean
   reduced: boolean
   /** 是否播放配樂（設定面板的「導覽配樂」） */
   music: boolean
@@ -111,7 +109,6 @@ export class CinemaTour {
   private phaseT = 0
   private veilFrom = 0
   private veilNow = 0
-  private grade?: FilmGrade
   private audio?: HTMLAudioElement
   private ctx?: AudioContext
   private gain?: GainNode
@@ -203,7 +200,7 @@ export class CinemaTour {
     this.fellBack = this.o.preferVideo() && this.source === 'live'
     if (this.source === 'video') this.startVideo()
     else {
-      this.ensureGrade()
+      this.o.pipeline.reset()
       this.startMusic(0)
     }
     this.o.sourceState?.(this.source, false)
@@ -223,6 +220,7 @@ export class CinemaTour {
   /** 測試／除錯用：跳到時間軸某一秒 */
   seek(t: number): void {
     if (this.phase !== 'play') return
+    this.o.pipeline.reset()
     this.t = Math.max(0, Math.min(CINE_TOTAL - 0.05, t))
     if (this.source === 'video' && this.video) {
       this.entryT = INTRO_DARK
@@ -248,7 +246,7 @@ export class CinemaTour {
       this.source = 'live'
       this.stopVideo()
       this.entryT = INTRO_DARK
-      this.ensureGrade()
+      this.o.pipeline.reset()
       this.startMusic(this.t)
     }
     this.o.sourceState?.(this.source, false)
@@ -281,10 +279,6 @@ export class CinemaTour {
   resize(w: number, h: number, pixelRatio: number): void {
     this.size = { w, h, pr: pixelRatio }
     this.fitVideo()
-    if (this.grade) {
-      this.grade.setSamples(this.samples())
-      this.grade.setSize(w, h, pixelRatio)
-    }
   }
 
   update(dt: number): void {
@@ -344,13 +338,11 @@ export class CinemaTour {
     }
   }
 
-  /** 以電影調色濾鏡算圖（導覽中取代一般 renderer.render）；影片播放時不畫 3D（畫布停在進入前最後一格，被黑幕與影片蓋住） */
-  render(elapsed: number): void {
+  /** 與步行及俯瞰共享 HDR 緩衝；預錄影片不經過 3D 管線。 */
+  render(dt: number): void {
     if (this.source === 'video') return
     this.liveFrames++
-    const strength = Math.min(1, this.t / INTRO_DARK)
-    if (this.grade) this.grade.render(elapsed, strength)
-    else renderSplit(this.o.renderer, this.o.world.scene, this.o.explorer.camera)
+    this.o.pipeline.render(dt, 'tour')
   }
 
   private poseCamera(p: ReturnType<typeof cinePose>): void {
@@ -402,28 +394,6 @@ export class CinemaTour {
     if (Math.abs(cam.fov - f) < 0.01) return
     cam.fov = f
     cam.updateProjectionMatrix()
-  }
-
-  /**
-   * 濾鏡的多重取樣：像素比 ≥ 1.75（超取樣，邊緣已經夠平滑）或超過 2K 像素量時改 2×，
-   * 避免 4K 時半浮點緩衝 ×4 取樣吃掉太多顯示記憶體。
-   */
-  private samples(): number {
-    const px = this.size.w * this.size.h * this.size.pr * this.size.pr
-    const base = this.o.coarse ? 2 : 4
-    return this.size.pr >= 1.75 || px > 2560 * 1440 * 1.05 ? Math.min(base, 2) : base
-  }
-
-  private ensureGrade(): void {
-    if (this.grade) return
-    try {
-      this.grade = new FilmGrade(this.o.renderer, this.o.world.scene, this.o.explorer.camera, this.samples())
-      this.grade.setSize(this.size.w, this.size.h, this.size.pr)
-    } catch (err) {
-      // 少數裝置不支援浮點渲染目標：退回無濾鏡（仍有黑邊與字幕）
-      console.warn('電影濾鏡無法啟用', err)
-      this.grade = undefined
-    }
   }
 
   // ─── 影片播放 ───────────────────────────────────────
@@ -559,7 +529,7 @@ export class CinemaTour {
       this.video.load()
     }
     this.entryT = INTRO_DARK
-    this.ensureGrade()
+    this.o.pipeline.reset()
     if (this.phase === 'play') this.startMusic(this.t)
     this.o.sourceState?.('live', true)
   }
@@ -682,7 +652,7 @@ export class CinemaTour {
       music: this.musicOn,
       audioPaused: this.audio ? this.audio.paused : null,
       audioTime: this.audio ? this.audio.currentTime : null,
-      grade: !!this.grade,
+      grade: this.o.pipeline.enabled,
       liveFrames: this.liveFrames,
       fellBack: this.fellBack,
       video: v

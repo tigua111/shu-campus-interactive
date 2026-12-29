@@ -39,6 +39,9 @@ class CrowdRenderer {
   private readonly matrix = new THREE.Matrix4()
   private readonly bounds = new THREE.Box3()
   private readonly speechPoint = new THREE.Vector3()
+  // 依骨架零件而非 instance 索引追蹤：行人依距離重新排序時也不會產生跨人殘影。
+  private previous = new WeakMap<THREE.Mesh, { matrix: THREE.Matrix4; frame: number }>()
+  private drawId = 0
   constructor(private readonly limit: number) {
     this.group.name = 'campus-pedestrians'
     const circle = new THREE.CircleGeometry(0.29, 12)
@@ -61,9 +64,22 @@ class CrowdRenderer {
       mesh.frustumCulled = false
       mesh.count = 0
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      mesh.castShadow = mesh.receiveShadow = true
+      const last = new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.array.length), 16)
+      mesh.geometry.setAttribute('previousPose', last.setUsage(THREE.DynamicDrawUsage))
       this.shapes.set(o.geometry, mesh)
       this.group.add(mesh)
     }
+    let last = this.previous.get(o)
+    if (!last) {
+      last = { matrix: new THREE.Matrix4(), frame: -1 }
+      this.previous.set(o, last)
+    }
+    const attr = o.geometry.getAttribute('previousPose') as THREE.InstancedBufferAttribute
+    const pose = last.frame === this.drawId - 1 ? last.matrix : o.matrixWorld
+    pose.toArray(attr.array, mesh.count * 16)
+    last.matrix.copy(o.matrixWorld)
+    last.frame = this.drawId
     mesh.setMatrixAt(mesh.count, o.matrixWorld)
     mesh.setColorAt(mesh.count, o.material.color)
     mesh.count++
@@ -76,6 +92,7 @@ class CrowdRenderer {
     return this.speechPoint
   }
   draw(people: Walker[], time: number, dt: number, f: number) {
+    this.drawId++
     for (const m of this.shapes.values()) m.count = 0
     this.shadow.count = 0
     for (const w of people) {
@@ -101,6 +118,7 @@ class CrowdRenderer {
     for (const m of this.shapes.values()) {
       m.visible = m.count > 0
       m.instanceMatrix.needsUpdate = true
+      m.geometry.getAttribute('previousPose').needsUpdate = true
       if (m.instanceColor) m.instanceColor.needsUpdate = true
     }
     this.shadow.instanceMatrix.needsUpdate = true

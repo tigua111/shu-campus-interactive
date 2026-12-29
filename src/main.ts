@@ -15,7 +15,10 @@ import { Story } from './campus/story'
 import { CampusCrowd } from './campus/crowd'
 import { MobileShell } from './ui/mobile'
 import { FramePacer, loadSettings, presetCapped, presetRatio, saveSettings, videoVariant, type TourPlay } from './campus/renderSettings'
-import { renderSplit, setDepthJitter } from './campus/depthSplit'
+import { setDepthJitter } from './campus/depthSplit'
+import { FilmGrade } from './campus/filmGrade'
+import { installDaylight } from './campus/daylight'
+import { applyPBR } from './campus/pbrMaterials'
 import { SettingsPanel } from './ui/settingsPanel'
 import { applyDocumentLang, saveLang, t, type Lang } from './i18n'
 import { reloadWithoutLangParam, saveResume, takeResume } from './i18n/resume'
@@ -26,7 +29,7 @@ function boot(): void {
   const uiRoot = document.querySelector<HTMLElement>('#ui')!
   const labelLayer = document.querySelector<HTMLElement>('#labels')!
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const renderer = new THREE.WebGLRenderer({ canvas, logarithmicDepthBuffer: true, antialias: false, powerPreference: 'high-performance' })
   const coarse = matchMedia('(pointer: coarse)').matches
   // 畫面設定（畫質、幀率、導覽配樂）：存在 localStorage，齒輪設定面板可改
   const settings = loadSettings()
@@ -45,10 +48,10 @@ function boot(): void {
   let pixelRatio = wantedRatio()
   renderer.setPixelRatio(pixelRatio)
   renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.toneMapping = THREE.NeutralToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.04
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.type = THREE.PCFShadowMap
   const labels = new CSS2DRenderer({ element: labelLayer })
 
   const world = new CampusWorld()
@@ -155,12 +158,12 @@ function boot(): void {
   u.setMode('walk')
   // 瀏覽器開啟「節省數據」（Chrome Lite 模式等）：播放 720p，且不預先下載導覽影片
   const saveData = () => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  const pipeline = new FilmGrade(renderer, world.scene, explorer.camera, coarse, reduced)
   cinema = new CinemaTour({
-    renderer,
+    pipeline,
     world,
     explorer,
     host: document.body,
-    coarse,
     reduced,
     music: settings.music,
     preferVideo: () => (tourOverride ?? settings.tour) === 'video',
@@ -284,6 +287,7 @@ function boot(): void {
     explorer.camera.aspect = w / h
     explorer.camera.updateProjectionMatrix()
     cine.resize(w, h, pixelRatio)
+    pipeline.resize(settings.quality === '720' || (settings.quality === 'auto' && (coarse || r <= 0.75)))
   }
   resize()
   window.addEventListener('resize', resize)
@@ -294,13 +298,24 @@ function boot(): void {
 
   const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
 
-  // 觸控裝置自適應解析度（只在「自動」畫質）：持續掉幀就每次降 0.25 倍（最低 0.75），順暢一陣子再回升。
+  const surfaces = applyPBR(world.scene)
+  if (pipeline.enabled) {
+    void installDaylight(renderer, world.scene).then(() => {
+      if (world.scene.environment) {
+        for (const o of world.scene.children) if (o instanceof THREE.HemisphereLight) o.intensity = 0.26
+        pipeline.reset()
+      }
+    }).catch(err => console.warn('日光環境未載入，保留半球光', err))
+  }
+  document.addEventListener('visibilitychange', () => pipeline.reset())
+
+  // 桌機與手機自適應解析度（只在「自動」畫質）：持續掉幀就每次降 0.25 倍（最低 0.75），順暢一陣子再回升。
   // 門檻跟著幀率上限：選 30 FPS 時 33 ms 一幀是正常的，不算掉幀
   let avgFrame = 1 / 60
   let slowFor = 0
   let fastFor = 0
   const adaptResolution = (raw: number) => {
-    if (!coarse || settings.quality !== 'auto' || document.hidden || raw > 0.5) return
+    if (settings.quality !== 'auto' || document.hidden || (cine.active && cine.source === 'video') || raw > 0.5) return
     const interval = 1 / settings.fps
     avgFrame += (raw - avgFrame) * 0.05
     if (avgFrame > Math.max(1 / 28, interval * 1.6)) {
@@ -370,9 +385,10 @@ function boot(): void {
     // 導覽以影片播放時 3D 完全不更新、不繪製（舊電腦只剩影片解碼）
     if (cine.active && cine.source === 'video') return
     world.update(elapsed)
+    surfaces.update()
     if (cine.active) {
       // 電影導覽：只畫 3D 畫面（套電影濾鏡），不更新標籤、小地圖與字幕
-      cine.render(elapsed)
+      cine.render(raw)
       return
     }
     const mode = explorer.mode
@@ -408,8 +424,7 @@ function boot(): void {
 
     const v = explorer.viewState()
     minimap.draw({ x: v.x, z: v.z }, v.yaw, mode === 'overview' ? { x: explorer.orbit.target.x, z: explorer.orbit.target.z } : undefined)
-    // 深度分段繪製（遠景、近景各一段），避免牆上細部與輪廓線遠看互搶深度而閃爍
-    renderSplit(renderer, world.scene, explorer.camera)
+    pipeline.render(raw, mode)
     labels.render(world.scene, explorer.camera)
   }
 
@@ -444,7 +459,7 @@ function boot(): void {
     else if (hz && settings.fps > hz + 3) note = t('螢幕更新率約 {hz} Hz，畫面最多只能顯示 {hz} FPS。', { hz })
     else if (presetCapped(settings.quality, window.innerWidth, window.innerHeight, maxDim)) note = t('已達顯示卡上限（最長邊 {px} px）。', { px: maxDim })
     else if (coarse && hiQ) note = t('手機使用 2K／4K 較耗電、發熱，卡頓時請調低畫質或幀率。')
-    else if (settings.quality === 'auto') note = coarse ? t('自動：依螢幕解析度，掉幀時自動降低。') : t('自動：依螢幕原生解析度。')
+    else if (settings.quality === 'auto') note = coarse || autoPr < maxRatio ? t('自動：依螢幕解析度，掉幀時自動降低。') : t('自動：依螢幕原生解析度。')
     setp.setStatus(text, note)
   }
   const loop = (now: number) => {
@@ -467,7 +482,7 @@ function boot(): void {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, pipeline, surfaces, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {
