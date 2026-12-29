@@ -1,3 +1,4 @@
+import { inWest } from './westWalk'
 import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
 import { frameLocal, GATE_UF } from './data'
@@ -17,7 +18,7 @@ const SHADOW_EPSILON = 0.006
 const SPEECH_GAP = 0.075
 // 步行面不含視覺鋪面。對應校門框、隧道與步道實際的 lift；坐姿和跑道已單獨定位。
 function pavementLift(w: Walker) {
-  if (w.seated || w.role === 'runner') return 0
+  if (w.seated || w.role === 'runner' || inWest(w.pos.x,w.pos.z)) return 0
   if (w.pos.x < -174) {
     const { x, z } = frameLocal(GATE_UF, w.pos.x, w.pos.z)
     if (z < 0) return z < -10.5 ? 0.09 : z < -7.4 && Math.abs(x) < 3.4 ? 0.16 : 0.145

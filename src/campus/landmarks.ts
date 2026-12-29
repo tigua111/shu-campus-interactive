@@ -1,3 +1,4 @@
+import { fromWest, westEnabled } from './westWalk'
 import { AREAS, BACK_GATE, FRONT_GATE, PATHS, ROUTE, STAGE, START, TRACK, buildingById, centroid, type Vec2 } from './data'
 import { distToPolygonEdge, distToPolyline, isWalkable, pointInPolygon, resample } from './geometry'
 import { t } from '../i18n'
@@ -114,3 +115,18 @@ function build(): Landmark[] {
 }
 
 export const LANDMARKS: Landmark[] = build()
+if (westEnabled) {
+  const setSpot=(num:string,x:number,z:number,lx:number,lz:number) => {
+    const l=LANDMARKS.find(v=>v.num===num)!
+    l.spot=fromWest(x,z); l.look=fromWest(lx,lz)
+  }
+  setSpot('04',17,-16,32,-8)
+  setSpot('05',39,-39,41,-49)
+  setSpot('06',79.5,-58.1,93,-70)
+  setSpot('08',63.8,-75.4,60.3,-83.6)
+  setSpot('09',65,-62,78,-82)
+  const stop=(num:string,name:string,short:string,desc:string,x:number,z:number,lx:number,lz:number):Landmark => ({num,name,short,desc,at:fromWest(lx,lz),spot:fromWest(x,z),look:fromWest(lx,lz),labelHeight:4.4,onRoute:true})
+  LANDMARKS.splice(5,0,
+    stop('S1',t('商店街'),t('商店街'),t('出隧道走下層坡道，沿途依序是茶屋、美妝店、漢堡店與便利商店。'),44.6,-32.3,39,-34.5),
+    stop('S2',t('圓桌影音播客直播間'),t('圓桌'),t('八方廣場的圓形玻璃空間，內有錄音圓桌和座椅。'),95.7,-61.7,89.75,-72.65))
+}

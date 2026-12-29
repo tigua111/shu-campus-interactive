@@ -209,6 +209,8 @@ try {
     ['03', 'world'],
     ['04', 'dorms'],
     ['05', 'admin'],
+    ['S1', 'shops'],
+    ['S2', 'podcast'],
     ['06', 'speech'],
     ['08', 'library'],
     ['13', 'sheo-s'],

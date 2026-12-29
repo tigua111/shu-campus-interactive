@@ -9,12 +9,11 @@ interface Piece {
   m: { color: number[]; opacity: number; alpha: number; transparent: boolean; depth: boolean; offset: number; rough?: number; metal?: number; side: THREE.Side; uv?: number[]; tex?: string; flip: boolean; wrap: THREE.Wrapping[]; type: string }
 }
 interface Pack { pieces: Piece[]; images: Record<string,Span> }
-// Replace architectural meshes only. The 1F passage, lift, tour points and walkable stair profiles keep their original world coordinates.
+// 西區的坡道、商店和樓梯與 westWalk 共用原點；東區保留原有電梯及通道。
 export const replacements = {
   east: { buildings: ['A','C','V'], objects: ['track','court-tennis','court-court-e','hoop-1','hoop--1','fence-tennis','fence-track-se'] },
-  library: { buildings: ['ADM','G','L','L1'], objects: ['adm-porch'] },
+  west: { buildings: ['ADM','G','L','L1','B','T','D1','D2','D3'], objects: ['adm-porch','G-canopy','pavilion'] },
   court: { buildings: ['R','S','SW','SE'], objects: ['R-tower','R-balcony','R-arcade','S-bay','S-tower','S-prisms','S-tower-glass','SW-planter','SE-portal','SE-bridges','SE-hall','she-tanks','she-tent','she-west-stair','she-gate-props','yanlun-statue'] },
-  south: { buildings: ['B','T','D1','D2','D3'], objects: [] },
 }
 type Key = keyof typeof replacements
 
@@ -45,7 +44,7 @@ async function load(name: Key) {
   const materials = new Map<string,THREE.Material>()
   let triangles = 0
   for (const piece of pack.pieces) {
-    if (piece.b === 'NS') continue // A perimeter wall, not the residence's complete shell.
+    if (piece.b === 'NS' || (name==='court' && piece.b==='STATUE')) continue // A perimeter wall, not the residence's complete shell.
     const g = new THREE.BufferGeometry()
     const count = piece.p[1]/12
     g.setAttribute('position',new THREE.BufferAttribute(floats(piece.p),3))
@@ -115,6 +114,15 @@ export async function installSurvey(world: CampusWorld) {
       for (const id of r.objects) world.scene.getObjectByName('obj:'+id)?.removeFromParent()
       world.scene.add(group)
       status[key] = group.userData.triangles
-    } catch (e) { status[key] = 0; console.warn(`Campus ${key}: using original`, e) }
+    } catch (e) {
+      if (key === 'west') {
+        // The survey routes and their visible surfaces are inseparable.
+        const backup = new URL(location.href)
+        backup.searchParams.set('campus','original')
+        location.replace(backup.href)
+        throw e
+      }
+      status[key] = 0; console.warn(`Campus ${key}: using original`, e)
+    }
   }))
 }

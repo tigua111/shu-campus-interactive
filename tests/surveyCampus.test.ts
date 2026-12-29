@@ -19,6 +19,12 @@ describe('校園套合包', () => {
     const pack = JSON.parse(new TextDecoder().decode(data.subarray(4,n+4)))
     const start = 4+n
     expect(pack.pieces.length).toBeGreaterThan(0)
+    if (key === 'west') {
+      const zones = new Set(pack.pieces.map((piece: { k: string }) => piece.k))
+      for (const id of ['zone_b', 'zone_c', 'ground0', 'p_shops2', 'i_food2', 'p_plaza3', 'i_food', 'p_library', 'i_library', 'p_tower']) {
+        expect(zones.has(id), `西區模型缺少 ${id}`).toBe(true)
+      }
+    }
     for (const p of pack.pieces) {
       const count = p.p[1]/12
       expect(p.w.length).toBe(16)

@@ -1,3 +1,4 @@
+import { fromWest, westEnabled } from './westWalk'
 import * as THREE from 'three'
 import { ADM_DIR, GATE_NORMAL, TUNNEL_AXIS, frameToWorld, admFace, groundHeight } from './data'
 import type { Obstacle } from './geometry'
@@ -530,11 +531,12 @@ function addLift(ctx: PlazaCtx, out: StoryProps): void {
 export const CAR_SPOT = { t: 31.5, off: 7.0 }
 function addCar(ctx: PlazaCtx, out: StoryProps): void {
   ctx.capture('obj:adm-audi', '董事會專車（黑色奧迪）', () => {
-    const p = admFace(CAR_SPOT.t, CAR_SPOT.off)
+    const p = westEnabled ? fromWest(47, -46.5) : admFace(CAR_SPOT.t, CAR_SPOT.off)
+    const dir = westEnabled ? { x: 0.874, z: -0.486 } : ADM_DIR
     const audi = new Audi()
     // 上層平台：四個輪胎的接觸面均為當地地面 + 2 cm。
     audi.root.position.set(p.x, groundHeight(p.x, p.z) + 0.02, p.z)
-    audi.root.rotation.y = Math.atan2(-ADM_DIR.z, ADM_DIR.x)
+    audi.root.rotation.y = Math.atan2(-dir.z, dir.x)
     ctx.scene.add(audi.root)
     const roofAnchor = new THREE.Object3D()
     roofAnchor.position.set(0, 2.15, 0)
@@ -542,7 +544,7 @@ function addCar(ctx: PlazaCtx, out: StoryProps): void {
     const obs: Obstacle[] = []
     for (let k = -2; k <= 2; k++) {
       const x = (k / 2) * (CAR_L / 2 - 0.85)
-      obs.push({ x: p.x + ADM_DIR.x * x, z: p.z + ADM_DIR.z * x, r: 1.0 })
+      obs.push({ x: p.x + dir.x * x, z: p.z + dir.z * x, r: 1.0 })
     }
     ctx.obstacles.push(...obs)
     out.car = { audi, roofAnchor }

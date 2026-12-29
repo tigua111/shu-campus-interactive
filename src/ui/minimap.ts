@@ -1,3 +1,4 @@
+import { westEnabled, oldWalks, libraryWalk, studioWalk } from '../campus/westWalk'
 import { AREAS, BUILDINGS, DESTINATION, FOREST, NEIGHBORS, PATHS, ROUTE, TRACK, type Vec2 } from '../campus/data'
 import { LANDMARKS } from '../campus/landmarks'
 /** 小地圖範圍：前校門至傳播大廈、管院（場景座標） */
@@ -99,7 +100,8 @@ export class Minimap {
     g.lineCap = 'round'
     g.lineJoin = 'round'
     const pathColor: Record<string, string> = { road: '#ffffff', lane: '#d79b86', footway: '#f0d7c8', steps: '#f0d7c8', covered: '#f0d7c8', tunnel: '#7a6a62' }
-    for (const p of PATHS) {
+    const branches = westEnabled ? [libraryWalk,studioWalk].map(pts => ({kind:'footway',w:3,pts})) : []
+    for (const p of [...PATHS.filter(p => !westEnabled || !oldWalks.has(p.id)), ...branches]) {
       g.strokeStyle = pathColor[p.kind]
       g.lineWidth = Math.max(1, p.w * s)
       if (p.kind === 'tunnel') g.setLineDash([3, 2])

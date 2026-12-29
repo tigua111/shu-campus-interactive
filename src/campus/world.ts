@@ -1,3 +1,4 @@
+import { inReplacement, inWest, oldWalks, underlay, westEnabled } from './westWalk'
 import * as THREE from 'three'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -699,10 +700,12 @@ export class CampusWorld {
     this.addSheWoHall()
     this.addPlazaFurniture()
     this.addCourtSurroundings()
-    this.addYanlun()
-    this.addDeck2F()
-    this.addTunnelExitTerrace()
-    this.addDormBank()
+    if (!westEnabled) {
+      this.addYanlun()
+      this.addDeck2F()
+      this.addTunnelExitTerrace()
+      this.addDormBank()
+    }
     this.addMgmtPlaza()
     this.capture('obj:back-gate', '後校門', () => addBackGate(pctx))
     this.capture('obj:guard-house', '後校門警衛室', () => addGuardHouse(pctx))
@@ -911,7 +914,7 @@ export class CampusWorld {
           terrain = Math.min(terrain, groundHeight(low.x, low.z) - 0.15)
         }
       }
-      pos.setY(k, terrain)
+      pos.setY(k, underlay(x,z,terrain))
       const jitter = (r() - 0.5) * 0.06
       const p = { x, z }
       let set = false
@@ -1006,11 +1009,13 @@ export class CampusWorld {
     const groups = new Map<PathKind | 'ramp', THREE.BufferGeometry[]>()
     for (const p of PATHS) {
       // 隧道地坪由 tunnel.ts 依洞內街景另鋪（分格方磚）
-      if (p.kind === 'tunnel') continue
+      if (p.kind === 'tunnel' || (westEnabled && oldWalks.has(p.id))) continue
       // 行政大樓前上層坡道為灰色斜格紋磚（街景）
       // 校門前車道與過街步道在柏油路面上（斑馬線、人行道鋪面由 gateFront.ts 另畫）
       const kind: PathKind | 'ramp' = p.id === 'ramp-2' ? 'ramp' : p.id === 'gate-walk' || p.id === 'gate-lane' ? 'road' : p.kind
-      const g = this.ribbon(p.pts, p.w, style[kind].lift)
+      const points = westEnabled && p.id === 'she-south' ? p.pts.filter(v => v.x > -36) : p.pts
+      if (points.length < 2) continue
+      const g = this.ribbon(points, p.w, style[kind].lift)
       if (!groups.has(kind)) groups.set(kind, [])
       groups.get(kind)!.push(g)
     }
@@ -1024,6 +1029,7 @@ export class CampusWorld {
       this.scene.add(m)
     }
     for (const area of AREAS.filter(a => ['speech', 'bafang', 'she-court', 'she-yard', 'she-terrace'].includes(a.id))) {
+      if (westEnabled && ['speech','bafang'].includes(area.id)) continue
       const geom = this.drapePoly(area.pts, 0.078, 1.25, 3.6, true)
       const paving = new THREE.Mesh(geom, paveCampus(geom))
       paving.receiveShadow = true
@@ -1031,7 +1037,7 @@ export class CampusWorld {
     }
     // 階梯：每 0.8 公尺一道踏面線
     const stripe = new THREE.MeshBasicMaterial({ color: 0x9d958a })
-    for (const p of PATHS.filter(x => x.kind === 'steps')) {
+    for (const p of PATHS.filter(x => x.kind === 'steps' && (!westEnabled || !oldWalks.has(x.id)))) {
       const len = routeLength(p.pts)
       for (let s = 0.4; s < len; s += 0.8) {
         const { p: q, dir } = samplePath(p.pts, s)
@@ -2440,6 +2446,15 @@ export class CampusWorld {
       t.obs = { x: t.x, z: t.z, r: 0.3 + 0.25 * t.s }
       this.obstacles.push(t.obs)
     }
+    if (westEnabled) {
+      for (let i=trees.length-1;i>=0;i--) {
+        const t=trees[i]
+        if (!inReplacement(t.x,t.z)) continue
+        const oi=t.obs?this.obstacles.indexOf(t.obs):-1
+        if (oi>=0) this.obstacles.splice(oi,1)
+        trees.splice(i,1)
+      }
+    }
     const normal = trees.filter(t => !t.palm)
     const palms = trees.filter(t => t.palm)
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 3, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a33 }), normal.length)
@@ -2511,7 +2526,7 @@ export class CampusWorld {
       if (tunnelParam(p).d < TUNNEL.w) continue
       const side = spots.length % 2 ? 1 : -1
       const q = { x: p.x - dir.z * 2.2 * side, z: p.z + dir.x * 2.2 * side }
-      if (!isWalkable(q, 1.2)) continue
+      if (inReplacement(q.x,q.z) || !isWalkable(q, 1.2)) continue
       spots.push(q)
     }
     const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.1, 4.2, 6), new THREE.MeshLambertMaterial({ color: 0x2f2f33 }), spots.length)
@@ -4133,7 +4148,11 @@ export class CampusWorld {
       m.rotation.order = 'YXZ'
       m.rotation.set(-Math.PI / 2, 0, 0)
       m.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.atan2(-dir.x, -dir.z))
-      m.position.set(p.x, groundHeight(p.x, p.z) + 0.2, p.z)
+      m.position.set(p.x, groundHeight(p.x, p.z) + (inWest(p.x,p.z) ? .125 : .2), p.z)
+      if (inWest(p.x,p.z)) {
+        const dy=groundHeight(p.x+.4*dir.x,p.z+.4*dir.z)-groundHeight(p.x-.4*dir.x,p.z-.4*dir.z)
+        if (Math.abs(dy)<.5) m.rotateX(Math.atan2(dy,.8))
+      }
       this.scene.add(m)
     }
   }

@@ -1,3 +1,4 @@
+import { floorAt, inWest } from './westWalk'
 import { AREAS, BOUNDS, BUILDINGS, NEIGHBORS, PATHS, bankWeight, groundHeight, inStairZone, stairPartAt, terrainBaseHeight, type Box, type Vec2 } from './data'
 
 export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
@@ -155,6 +156,7 @@ const PATH_BOXES = PATHS.map(p => ({ p, box: boxOf(p.pts) }))
 
 /** 位於鋪面區域或步道範圍內（不考慮建物） */
 export function onPaved(p: Vec2): boolean {
+  if (inWest(p.x,p.z)) return floorAt(p.x,p.z) !== undefined
   // 大禮堂樓梯、2F 平台與天橋（高度由 walkHeight 處理）
   if (inStairZone(p.x, p.z) && stairPartAt(p.x, p.z)) return true
   for (const { p: path, box } of PATH_BOXES) {
@@ -179,6 +181,7 @@ export function setHillField(f: ((x: number, z: number) => number) | null): void
 const OPEN_SLOPE = 0.42
 const EDGE_INSET = 6
 export function onOpenGround(p: Vec2): boolean {
+  if (inWest(p.x,p.z)) return false
   const hill = HILL
   if (!hill) return false
   if (p.x < BOUNDS.minX + EDGE_INSET || p.x > BOUNDS.maxX - EDGE_INSET || p.z < BOUNDS.minZ + EDGE_INSET || p.z > BOUNDS.maxZ - EDGE_INSET) return false
@@ -212,6 +215,7 @@ export function pathAt(p: Vec2): (typeof PATHS)[number] | null {
 }
 
 export function insideSolid(p: Vec2, pad = 0): boolean {
+  if (inWest(p.x,p.z)) return floorAt(p.x,p.z) === undefined
   for (const s of solidsNear(p, pad)) {
     if (pointInPolygon(p, s.pts)) return true
     if (pad > 0 && distToPolygonEdge(p, s.pts) < pad) return true
@@ -245,7 +249,7 @@ export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[
   const solve = (p: Vec2): Vec2 | null => {
     let q = p
     for (let iter = 0; iter < 3; iter++) {
-      for (const s of solidsNear(q, radius + 0.5)) q = pushOutOfPolygon(q, s.pts, radius)
+      if (!inWest(q.x,q.z)) for (const s of solidsNear(q, radius + 0.5)) q = pushOutOfPolygon(q, s.pts, radius)
       for (const o of near) {
         const rr = o.h !== undefined ? Math.min(radius, LOW_BODY_R) : radius
         const dx = q.x - o.x

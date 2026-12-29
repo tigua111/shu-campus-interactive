@@ -1,3 +1,4 @@
+import { floorAt, frontDatum, shopWalk, westEnabled } from './westWalk'
 /**
  * 世新大學校園配置資料（真實座標版）。
  * 座標單位公尺：x 向東、z 向南（三維場景 -z 為北），原點約在舍我樓東南角。
@@ -452,6 +453,10 @@ export const ROUTE: Vec2[] = (() => {
   // 2026-10-10：學校廣場 → 大禮堂北側改走側樓梯平台南緣，再沿西牆穿過天橋下的通道（原本斜穿樓梯位置）
   const iAud = out.findIndex(p => Math.abs(p.x - 103) < 1.5 && Math.abs(p.z + 51.5) < 1.5)
   if (iAud > 0) out.splice(iAud, 0, { x: 96.5, z: -40.6 }, { x: 102.3, z: -40.6 }, { x: 102.3, z: -48.6 })
+  if (westEnabled) {
+    const east = out.findIndex(p => p.x > shopWalk[shopWalk.length - 1].x && p.z < 0)
+    out.splice(4, east - 4, ...shopWalk)
+  }
   return out
 })()
 /** 起點：木柵路上正對校門；look 是門洞中心（校門面向偏東約 12.6°，不能假設正北） */
@@ -889,7 +894,7 @@ for (const a of AREAS) {
 
 /** 一樓地形高程（不含二樓平台與圓環階梯；地形網格用） */
 export function terrainBaseHeight(x: number, z: number): number {
-  const h = deckRearHeight(x, z, bankHeight(x, z, splitHeight(x, z, rawHeight(x, z))))
+  const h = deckRearHeight(x, z, bankHeight(x, z, splitHeight(x, z, rawHeight(x, z)))) + frontDatum(x,z)
   if (!SPORTS || !SPORTS_BOX) return h
   if (x < SPORTS_BOX.x0 - FLAT_MARGIN || x > SPORTS_BOX.x1 + FLAT_MARGIN || z < SPORTS_BOX.z0 - FLAT_MARGIN || z > SPORTS_BOX.z1 + FLAT_MARGIN) return h
   const d = polyDist(x, z, SPORTS.pts)
@@ -899,7 +904,7 @@ export function terrainBaseHeight(x: number, z: number): number {
 }
 /** 步行地面高程（公尺，海拔）：一樓地形＋二樓平台／圓環階梯 */
 export function groundHeight(x: number, z: number): number {
-  return deckHeight(x, z, terrainBaseHeight(x, z))
+  return floorAt(x,z) ?? deckHeight(x, z, terrainBaseHeight(x, z))
 }
 
 // ─── 大禮堂西側樓梯、2F 入口平台與側門天橋（2026-10-10 地面影片 VID_20261005_115341_000–004）──────
@@ -1111,6 +1116,8 @@ function partHeight(s: StairPart, x: number, z: number): number {
  * 天橋下的通道有上下兩層，cur（目前站立高度）較接近哪一層就站在哪一層；未給 cur 時取地面層。
  */
 export function walkHeight(x: number, z: number, cur?: number): number {
+  const survey = floorAt(x,z,cur)
+  if (survey !== undefined) return survey
   const g = groundHeight(x, z)
   if (!inStairZone(x, z)) return g
   const s = stairPartAt(x, z)

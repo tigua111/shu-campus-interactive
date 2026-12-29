@@ -12,19 +12,19 @@ const nodes = {
   poster: [-220, 76],
   bend: [-199, 57],
   exit: [-177, 38],
-  dorm: [-163, 30],
-  slope: [-146, 20],
-  admin: [-125, 9],
-  steps: [-111, 2],
-  parking: [-105, -8],
-  forum: [-89, -5],
-  books: [-110, -34],
-  library: [-98, -30],
-  west: [-77, -12],
+  dorm: [-165, 27],
+  slope: [-145, 17],
+  admin: [-127.4, 7.7],
+  steps: [-109, 0],
+  parking: [-133, -1.5],
+  forum: [-92, -14],
+  books: [-110.5, -18.5],
+  library: [-108.2, -35.4],
+  west: [-76.3, -21.7],
   talk: [-60, -37],
-  lecture: [-46, -39],
-  east: [-59, -11],
-  studio: [-37, -15],
+  lecture: [-49, -35],
+  east: [-54, -26],
+  studio: [-34, -15],
   r: [-20, -14],
   tent: [-18, -44],
   court: [-7, -39],
@@ -56,9 +56,9 @@ const chains = [
   'news wait friends world',
   'wait entry poster bend exit dorm slope admin steps forum west east studio r s arch square garden back hall bridge north tennis bleachers track sports lab media class',
   'friends entry',
-  'steps parking forum',
+  'dorm parking',
   'parking books library',
-  'library west talk lecture tent court lift s',
+  'west talk lecture tent court lift s',
   'talk east',
   'lecture studio',
   'r tent',
@@ -83,19 +83,19 @@ try {
   await page.addInitScript(() =>
     Object.defineProperty(window, '__campus', {
       set(v) {
-        v.renderer.render = () => {}
-        window.game = v
+        v.pipeline.render = () => {}
+        window.__routeGame = v
       },
       get() {
-        return window.game
+        return window.__routeGame
       },
     }),
   )
   await page.goto('http://127.0.0.1:5183/')
-  await page.waitForFunction(() => !!window.game, undefined, { timeout: 90000 })
+  await page.waitForFunction(() => !!window.__routeGame?.world?.tunnelPts, undefined, { timeout: 90000 })
   const map = await page.evaluate(
     ({ nodes, chains }) => {
-      const { world, geo } = window.game
+      const { world, geo } = window.__routeGame
       // 對話在警衛窗一側，通勤人流改走另一側；由轉向後的門框決定入口點。
       const a = world.tunnelPts[0], b = world.tunnelPts.at(-1)
       const len = Math.hypot(b.x - a.x, b.z - a.z)
@@ -154,12 +154,17 @@ try {
         throw Error('No footpath ' + [x, z])
       }
       function clear(a, b) {
-        const n = Math.ceil(Math.hypot(a.x - b.x, a.z - b.z) * 1.5)
+        const n = Math.ceil(Math.hypot(a.x - b.x, a.z - b.z) * 5)
+        let h = a.h
         let prev = a
         for (let i = 1; i <= n; i++) {
           const f = i / n,
             c = cell(Math.round(a.x + (b.x - a.x) * f), Math.round(a.z + (b.z - a.z) * f))
           if (!c || Math.abs(c.h - prev.h) > 0.43) return false
+          const point = { x: (a.x + (b.x - a.x) * f) / 2, z: (a.z + (b.z - a.z) * f) / 2 }
+          const y = geo.walkHeight(point.x, point.z)
+          if (Math.abs(h - y) > 0.43 || !geo.isWalkable(point, 0.49)) return false
+          h = y
           prev = c
         }
         return true
@@ -197,7 +202,7 @@ try {
           return v
         }
         push({ p: a, f: 0, d: 0 })
-        while (q.length && closed.size < 20000) {
+        while (q.length && closed.size < 60000) {
           const u = pop(),
             p = u.p
           if (closed.has(p.k)) continue
@@ -220,6 +225,7 @@ try {
               const c = cell(p.x + i, p.z + j)
               if (!c || closed.has(c.k) || Math.abs(c.h - p.h) > 0.43) continue
               if (i && j && (!cell(p.x + i, p.z) || !cell(p.x, p.z + j))) continue
+              if (p.x < -60 && p.x > -370 && !clear(p, c)) continue
               const d = u.d + Math.hypot(i, j) * c.cost + Math.abs(c.h - p.h) * 0.45
               if (d >= (best.get(c.k) ?? Infinity)) continue
               best.set(c.k, d)
