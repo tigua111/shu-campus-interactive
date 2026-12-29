@@ -1,6 +1,7 @@
 import { finishShops } from './shopInterior'
 import { finishPaving } from './plazaPaving'
 import { installAffairsDoor } from './affairsDoor'
+import { plazaPoint, terraceLamp } from './plazaWalk'
 import * as THREE from 'three'
 import type { CampusWorld } from './world'
 import { BUILDINGS } from './data'
@@ -100,6 +101,30 @@ async function load(name: Key) {
   return group
 }
 
+// Three merged meshes contain the stone foot, lamp and fasteners. Move just the
+// stairhead fixture to the outer side of the parapet, preserving the buried foot.
+function moveStairLamp(scene: THREE.Scene) {
+  const from = plazaPoint(-0.1275, 0.2175)
+  const to = plazaPoint(terraceLamp.u, terraceLamp.v)
+  for (const id of [17, 18, 19]) {
+    const mesh = scene.getObjectByName(`PLAZA/zone_c/${id}`) as THREE.Mesh | undefined
+    if (!mesh) continue
+    const pos = mesh.geometry.getAttribute('position')
+    const reach = id === 17 ? 0.192 : 0.49
+    // zone_c is translated only; the stone shares a material with the handrail cap.
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i)
+      if (y < 18.28 || y > 21.57) continue
+      const dx = pos.getX(i) + mesh.position.x - from.x
+      const dz = pos.getZ(i) + mesh.position.z - from.z
+      if (dx*dx + dz*dz >= reach*reach) continue
+      pos.setXYZ(i, to.x + dx - mesh.position.x, y, to.z + dz - mesh.position.z)
+    }
+    pos.needsUpdate = true
+    mesh.geometry.computeBoundingSphere()
+  }
+}
+
 export async function installSurvey(world: CampusWorld) {
   if (new URLSearchParams(location.search).get('campus') === 'original') return
   const status: Record<string,number> = {}
@@ -132,5 +157,6 @@ export async function installSurvey(world: CampusWorld) {
     finishShops(world.scene)
     finishPaving(world.scene)
     installAffairsDoor(world.scene)
+    moveStairLamp(world.scene)
   }
 }

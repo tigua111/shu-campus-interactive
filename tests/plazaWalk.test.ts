@@ -29,6 +29,13 @@ describe('圓桌旁紅磚梯與學務處', () => {
       expect(height).toBeCloseTo(reverse ? 23.58 : 26.20,1)
     })
   }
+  it('路燈位於磚牆外，梯頂入口與外側走廊保持暢通', () => {
+    for (const v of [.29, .81, 1.27, -1.2]) {
+      for (let u=-1; u<2; u+=.05) expect(floor(u,v)).toBeDefined()
+    }
+    expect(floor(1.5,-.64)).toBeUndefined()
+    expect(floor(1.5,-1.15)).toBeCloseTo(26.2,2)
+  })
   it('每一級踏面與模型相符，中央平台水平', () => {
     for (let i=0; i<9; i++) {
       expect(floor((i+.5)*2.56/9,.81)).toBeCloseTo(26.20-i*1.38/9,3)

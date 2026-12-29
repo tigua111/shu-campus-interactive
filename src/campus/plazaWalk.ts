@@ -10,6 +10,7 @@ export function plazaLocal(x: number, z: number) {
 const datum = 7.85
 const terrace = 18.35 + datum
 const radius = 0.26
+export const terraceLamp = { u: 1.5, v: -0.64, baseRadius: 0.172 } as const
 // The model uses two different tread depths and a level landing, not a continuous ramp.
 function tread(u: number) {
   if (u < 2.56) return terrace - Math.floor(u * 9 / 2.56) * (1.38 / 9)
@@ -39,6 +40,7 @@ export function plazaFloor(x: number, z: number, feet?: number): number | null |
   if (x < -109 || x > -85 || z < -38 || z > -17 || (feet !== undefined && feet > 28.6)) return undefined
   const {u,v} = plazaLocal(x,z)
   if (u < -8.6 || u > 8.35 || v < -6.95 || v > 6.3) return undefined
+  if ((u-terraceLamp.u)**2 + (v-terraceLamp.v)**2 < (radius+terraceLamp.baseRadius)**2) return null
   // The high brick parapet and the stepped coping are wider than a sprint frame including body clearance.
   if (u >= -radius && u < 8.22+radius && v > -0.23-radius && v < 0.01+radius) return null
   if (u >= -0.55-radius && u < 6.60+radius && v >= 1.56-radius && v <= 1.86+radius) return null
