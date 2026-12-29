@@ -6,6 +6,12 @@
 
 校園基底為 `shu-campus-tour@5b751da`，劇情來源為 `shu-simulator@fd9d97d`。`src/main.ts` 負責步行、暫停與導覽切換，`src/campus/story.ts` 管理互動，`storyProps.ts` 放置人物和道具，`src/ui/storyUi.ts` 管理對話與動作鍵。勿重複加入靜態電梯。改動後執行 `pnpm typecheck && pnpm test && pnpm build && pnpm story`。預錄影片保留校園版內容，劇情只在步行模式操作。
 
+### 校園路人
+
+`crowdSim.ts` 以每秒 15 步更新個人行程、相遇、回話、短暫受驚與近距離避讓。`crowdNav.ts` 在活動點之間找最短路，透過空間索引查障礙物。`crowdActor.ts` 處理關節和道具，`crowd.ts` 插值位置、按幾何批次繪製，電腦最多顯示 21 人，觸控裝置 13 人。 `crowdLines.ts` 使用既有字典，修改台詞後執行 `pnpm i18n`。
+
+修改校園地形或碰撞後，先 `pnpm build`，再執行 `node scripts/crowd-roads.mjs` 根據正式場景重建 `src/campus/crowdRoads.json`，檢查連通性後重新建置。驗證：`pnpm test && pnpm build && node scripts/crowd-check.mjs`。本機 Chromium 可用 `CHROMIUM_PATH` 指定。瀏覽器測試停用光柵化，只驗證行為、避障、介面及觸控；另需人工檢查真實 WebGL 畫面。若調整人群分布，請同時確認校門、舍我樓木椅與操場的落腳位置。
+
 ## 專案概要
 
 - 技術：Three.js＋TypeScript＋Vite，純前端靜態網站，沒有後端、資料庫、Cookie 或追蹤程式；執行時不連任何外部網站。

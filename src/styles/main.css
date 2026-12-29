@@ -2553,3 +2553,54 @@ body.is-story .touch {
   }
   body.index-open .sact { right: calc(254px + var(--safe-r)); }
 }
+
+/* 校園日常：僅顯示目前附近的一段對話，不覆蓋校門盤查。 */
+#ui > .npc-speech {
+  position: fixed;
+  z-index: 16;
+  transform: translate(-50%, -100%);
+  color: #22191a;
+  background: rgba(255, 252, 245, .97);
+  padding: 9px 14px;
+  border-radius: 16px;
+  box-shadow: 0 3px 14px #29101838;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(310px, 84vw);
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 650;
+  text-wrap: pretty;
+}
+.npc-speech b { color: #a3122b; margin-right: .55em; font-size: .84em; }
+.npc-speech::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 6px);
+  top: 100%;
+  border: 6px solid transparent;
+  border-top: 8px solid rgba(255, 252, 245, .97);
+}
+.npc-greet {
+  position: fixed;
+  z-index: 25;
+  left: 50%;
+  top: 67%;
+  transform: translateX(-50%);
+  padding: 9px 17px;
+  min-height: 44px;
+  background: #302425ee;
+  border: 1px solid #ffffffb0;
+  border-radius: 28px;
+  box-shadow: 0 4px 14px #281e2333;
+  font-weight: 750;
+  color: #fff;
+  white-space: nowrap;
+}
+.npc-greet:hover, .npc-greet:focus-visible { background: #9a1731; }
+.npc-greet kbd { font: 750 14px var(--num); background: #fff; color: #91152b; padding: 2px 6px; margin-right: 10px; border-radius: 6px; }
+body.is-story .npc-speech, body.is-story .npc-greet, body.is-cine .npc-speech, body.is-cine .npc-greet { display: none; }
+@media (max-height: 520px), (max-width: 600px) {
+  #ui > .npc-speech { font-size: 13px; padding: 6px 10px; }
+  .npc-greet { top: 62%; }
+}

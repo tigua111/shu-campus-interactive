@@ -12,6 +12,7 @@ import { Minimap } from './ui/minimap'
 import { Ui } from './ui/ui'
 import { StoryUI } from './ui/storyUi'
 import { Story } from './campus/story'
+import { CampusCrowd } from './campus/crowd'
 import { MobileShell } from './ui/mobile'
 import { FramePacer, loadSettings, presetCapped, presetRatio, saveSettings, videoVariant, type TourPlay } from './campus/renderSettings'
 import { renderSplit, setDepthJitter } from './campus/depthSplit'
@@ -291,6 +292,8 @@ function boot(): void {
   const paused = () => !u.started || u.modalOpen || setp.open || mobile.rotateOpen || mobile.fsPromptOpen
   story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active)
 
+  const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
+
   // 觸控裝置自適應解析度（只在「自動」畫質）：持續掉幀就每次降 0.25 倍（最低 0.75），順暢一陣子再回升。
   // 門檻跟著幀率上限：選 30 FPS 時 33 ms 一幀是正常的，不算掉幀
   let avgFrame = 1 / 60
@@ -363,6 +366,7 @@ function boot(): void {
       explorer.update(dt)
       story?.update(dt)
     }
+    crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active, paused())
     // 導覽以影片播放時 3D 完全不更新、不繪製（舊電腦只剩影片解碼）
     if (cine.active && cine.source === 'video') return
     world.update(elapsed)
@@ -463,7 +467,7 @@ function boot(): void {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {

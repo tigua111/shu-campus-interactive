@@ -1,5 +1,6 @@
 import { LANDMARKS, type Landmark } from '../campus/landmarks'
 import type { Mode } from '../campus/explorer'
+import { campusText } from '../campus/crowdLines'
 import { GEAR_SVG } from './settingsPanel'
 import { LANGS, lang, t, tk, type Lang } from '../i18n'
 
@@ -95,6 +96,7 @@ export class Ui {
         <div class="modal-card">
           <h2>${t('操作說明')}</h2>
           <table>
+            <tr><th>${campusText('greet')}</th><td>${campusText('hint')}</td></tr>
             <tr><th>${t('互動劇情')}</th><td>${t('警衛對話按 1、2、3 選擇，空白鍵繼續。靠近專車按左鍵，電梯前按 F；手機請點畫面上的動作鈕。')}</td></tr>
             <tr><th>${t('移動')}</th><td>${t('<kbd>W A S D</kbd> 或方向鍵；按住 <kbd>Shift</kbd> 快走')}</td></tr>
             <tr><th>${t('跳躍')}</th><td>${t('<kbd>空白鍵</kbd>（手機按畫面右側的「跳」）；可跳上長椅、花盒，越過紅龍柱；頭頂有雨棚或天花板時會撞到')}</td></tr>
