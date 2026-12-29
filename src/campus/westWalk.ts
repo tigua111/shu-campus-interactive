@@ -1,4 +1,5 @@
 import { lowerShop, shopLocal } from './shopWalk'
+import { plazaFloor } from './plazaWalk'
 import { gunzipSync } from 'three/examples/jsm/libs/fflate.module.js'
 import grid from './westLevels.json'
 import type { Vec2 } from './data'
@@ -25,6 +26,8 @@ export function inWest(x:number,z:number) {
 }
 export function floorAt(x:number,z:number,feet?:number):number|undefined {
   if (!inWest(x,z)) return undefined
+  const plaza = plazaFloor(x,z,feet)
+  if (plaza !== undefined) return plaza ?? undefined
   const i = Math.round((x+182)*5) + Math.round((z+60)*5)*grid.nx
   const first = levels[i], second = levels[i+plane]
   // 入口與商店內部低於行政樓平台約 5.5 m。無指定樓層的既有地標仍優先停在原平台。
