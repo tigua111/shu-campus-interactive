@@ -1,6 +1,6 @@
 // 電影導覽（自動導覽）端對端檢查——影片播放方式（預設）：需先 `pnpm build`，且 public/tour/ 有導覽影片。
 // 打開網站就在背景預先下載影片 → 下載中就開始導覽：中止預先下載、改邊下載邊播放（3D 停止繪製）
-// → 字幕依影片時間 → 設定面板（配樂＝影片聲音、切換即時 3D 再切回）→ 退出回原位、背景續傳到下載完成
+// → 影片不疊字幕 → 設定面板（配樂＝影片聲音、切換即時 3D 再切回）→ 退出回原位、背景續傳到下載完成
 // → 再次導覽直接播放本機影片（不再經網路）→ 片尾自動退出 → 影片載入失敗、或伺服器一直沒有回應時，自動改為即時 3D。
 // 即時 3D 播放方式見 scripts/cinema-check.mjs。
 import { spawn } from 'node:child_process'
@@ -129,18 +129,18 @@ try {
   check(Math.abs(d.t - d.video.time) < 0.5, `時間軸跟著影片時間（t=${d.t.toFixed(2)}、影片 ${d.video.time.toFixed(2)}）`)
   await shot(page, 'video-tour-play')
 
-  console.log('2. 字幕依影片時間出現')
+  console.log('2. 跳至商店街，影片不疊加字幕')
   const capT = await page.evaluate(() => {
-    const s = window.__campus.cinemaShots[1]
+    const s = window.__campus.cinemaShots.find(s => s.id === 'shops')
     return s.t0 + 4
   })
   await page.evaluate(t => window.__campus.cinema.seek(t), capT)
-  await until(page, t => Math.abs(window.__campus.cinema.debug().video.time - t) < 2 && document.querySelector('.cine').classList.contains('cap-on'), capT)
+  await until(page, t => Math.abs(window.__campus.cinema.debug().video.time - t) < 2 && !document.querySelector('.cine').classList.contains('cap-on'), capT)
   d = await dbgFrame(page)
   check(Math.abs(d.t - capT) < 2, `跳到 ${capT.toFixed(1)} s 後時間軸 t=${d.t.toFixed(1)}`)
   const capTitle = await page.evaluate(() => document.querySelector('.cine-cap-title').textContent)
-  check(!!capTitle, `字幕顯示「${capTitle}」`)
-  await shot(page, 'video-tour-caption')
+  check(!capTitle && d.shot === 'shops', '商店街畫面無字幕')
+  await shot(page, 'video-tour-shops')
 
   console.log('3. 設定面板：影片狀態、配樂開關＝影片聲音')
   await page.click('[data-cine-settings]', { timeout: 120_000 })

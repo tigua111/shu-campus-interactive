@@ -5,6 +5,7 @@ import { START, walkHeight } from './campus/data'
 import { LANDMARKS, type Landmark } from './campus/landmarks'
 import { Explorer, type Mode } from './campus/explorer'
 import { insideSolid, isWalkable, onOpenGround, onPaved } from './campus/geometry'
+import { mobileCuller } from './campus/mobileCull'
 import { installSurvey } from './campus/surveyCampus'
 import { CampusWorld } from './campus/world'
 import { CinemaTour, type CineExit } from './campus/cinemaTour'
@@ -30,10 +31,10 @@ async function boot(): Promise<void> {
   const uiRoot = document.querySelector<HTMLElement>('#ui')!
   const labelLayer = document.querySelector<HTMLElement>('#labels')!
 
+  const coarse = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/.test(navigator.userAgent)
   const renderer = new THREE.WebGLRenderer({ canvas, logarithmicDepthBuffer: true, antialias: false, powerPreference: 'high-performance' })
-  const coarse = matchMedia('(pointer: coarse)').matches
   // 畫面設定（畫質、幀率、導覽配樂）：存在 localStorage，齒輪設定面板可改
-  const settings = loadSettings()
+  const settings = loadSettings(undefined, coarse)
   // 自動導覽播放方式：網址加 ?tour=live／?tour=video 可暫時覆寫設定（不存檔；在設定面板改選後失效）
   const tourParam = new URLSearchParams(window.location.search).get('tour')
   let tourOverride: TourPlay | null = tourParam === 'live' || tourParam === 'video' ? tourParam : null
@@ -41,9 +42,10 @@ async function boot(): Promise<void> {
   const vpDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array
   /** 繪圖緩衝長邊上限（4K 設定在小視窗會超取樣，不能超過顯示卡能力） */
   const maxDim = Math.min(renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, vpDims[0], vpDims[1], 8192)
-  // 「自動」畫質的解析度上限：手機 1.5 倍；觸控裝置另有自適應降解析度（見主迴圈）
-  const maxRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2)
-  let autoPr = maxRatio
+  // 「自動」畫質的解析度上限：手機依螢幕尺寸限制像素總量；觸控裝置另有自適應降解析度（見主迴圈）
+  const ratioCeiling = () => Math.min(window.devicePixelRatio || 1, coarse ? Math.min(1.2, Math.sqrt(510000 / Math.max(1, innerWidth * innerHeight))) : 2)
+  let maxRatio = ratioCeiling()
+  let autoPr = coarse ? Math.min(1, maxRatio) : maxRatio
   /** 目前設定要用的像素比：固定畫質依視窗大小換算，自動則用自適應值 */
   const wantedRatio = () => presetRatio(settings.quality, window.innerWidth, window.innerHeight, maxDim) ?? autoPr
   let pixelRatio = wantedRatio()
@@ -51,12 +53,17 @@ async function boot(): Promise<void> {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
-  renderer.shadowMap.enabled = true
+  renderer.shadowMap.enabled = !coarse
   renderer.shadowMap.type = THREE.PCFShadowMap
   const labels = new CSS2DRenderer({ element: labelLayer })
 
   const world = new CampusWorld()
-  await installSurvey(world)
+  await installSurvey(world, coarse)
+  // 手機步行：天空跟著攝影機，讓它在短視距內仍完整包住視野。
+  const sky = coarse ? world.scene.children.find(o => o instanceof THREE.Mesh && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius >= 1000) : undefined
+  const mobileCull = coarse ? mobileCuller(world.scene) : null
+  const walkingFog = new THREE.Fog(0xcbdce6, 76, 142)
+  const wideFog = world.scene.fog
   // 陰影貼圖：手機減半；選 2K／4K 畫質時加倍，近看陰影邊緣才不會鋸齒
   const baseShadow = coarse ? 1024 : 2048
   const applyShadowSize = () => {
@@ -72,7 +79,7 @@ async function boot(): Promise<void> {
   }
   applyShadowSize()
   // 貼圖各向異性過濾調到顯示卡上限（桌機 16、手機 8）：斜看地磚、牆面與招牌時較清楚
-  const aniso = Math.min(coarse ? 8 : 16, renderer.capabilities.getMaxAnisotropy())
+  const aniso = Math.min(coarse ? 2 : 16, renderer.capabilities.getMaxAnisotropy())
   world.scene.traverse(o => {
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined
     if (!m) return
@@ -173,7 +180,7 @@ async function boot(): Promise<void> {
       const screenLong = Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1)
       return videoVariant(settings.quality, coarse, screenLong, saveData())
     },
-    saveData,
+    saveData: () => coarse || saveData(),
     preloadState: () => {
       statusAt = 0
     },
@@ -279,6 +286,8 @@ async function boot(): Promise<void> {
     const w = window.innerWidth
     const h = window.innerHeight
     // 固定畫質依視窗大小換算像素比（旋轉手機、改視窗大小都重算）
+    maxRatio = ratioCeiling()
+    autoPr = Math.min(autoPr, maxRatio)
     const r = wantedRatio()
     if (r !== pixelRatio) {
       pixelRatio = r
@@ -300,7 +309,7 @@ async function boot(): Promise<void> {
 
   const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
 
-  const surfaces = applyPBR(world.scene)
+  const surfaces = coarse ? { update: () => {}, stats: { mobile: true } } : applyPBR(world.scene)
   if (pipeline.enabled) {
     void installDaylight(renderer, world.scene).then(() => {
       if (world.scene.environment) {
@@ -328,7 +337,8 @@ async function boot(): Promise<void> {
       slowFor = 0
     } else slowFor = fastFor = 0
     let next = autoPr
-    if (slowFor > 2 && autoPr > 0.75) next = Math.max(0.75, autoPr - 0.25)
+    const floorRatio = coarse ? Math.min(0.7, maxRatio * 0.8) : 0.75
+    if (slowFor > (coarse ? 0.9 : 2) && autoPr > floorRatio) next = Math.max(floorRatio, autoPr - (coarse ? 0.15 : 0.25))
     else if (fastFor > 6 && autoPr < maxRatio) next = Math.min(maxRatio, autoPr + 0.25)
     if (next !== autoPr) {
       autoPr = next
@@ -386,6 +396,19 @@ async function boot(): Promise<void> {
     crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active, paused())
     // 導覽以影片播放時 3D 完全不更新、不繪製（舊電腦只剩影片解碼）
     if (cine.active && cine.source === 'video') return
+    if (mobileCull) {
+      const walking = explorer.mode === 'walk' && !cine.active
+      const cam = explorer.camera
+      const far = walking ? 148 : 2600
+      if (cam.far !== far) {
+        cam.far = far
+        cam.updateProjectionMatrix()
+      }
+      sky?.scale.setScalar(walking ? 0.1 : 1)
+      world.scene.fog = walking ? walkingFog : wideFog
+      mobileCull(cam, walking)
+    }
+    if (cine.active) crowd.tour(cine.t)
     world.update(elapsed)
     surfaces.update()
     if (cine.active) {
@@ -398,9 +421,9 @@ async function boot(): Promise<void> {
     else world.setShadowFocus(explorer.pos.x, explorer.pos.z, false)
 
     // 標籤：步行時依距離淡出，俯瞰時全部顯示
-    if (++labelTick % 3 === 0) {
+    if (++labelTick % (coarse ? 5 : 3) === 0) {
       camPos.copy(explorer.camera.position)
-      const doRays = labelTick % 6 === 0
+      const doRays = labelTick % (coarse ? 15 : 6) === 0
       for (const e of world.labels) {
         const d = camPos.distanceTo(e.pos)
         const el = e.obj.element
@@ -409,11 +432,12 @@ async function boot(): Promise<void> {
           el.style.opacity = '1'
           el.classList.remove('is-far')
         } else {
-          if (doRays) occluded.set(num, d < 260 && isOccluded(num, e.pos, d))
+          if (doRays) occluded.set(num, d < (coarse ? 130 : 260) && isOccluded(num, e.pos, d))
           const hidden = occluded.get(num) ?? false
           let o = d < 150 ? 1 : d > 260 ? 0 : 1 - (d - 150) / 110
           // 終點傳播 C 被擋住時仍以淡色提示方向
           if (hidden) o = num === '19' ? Math.min(o, 0.55) : 0
+          if (coarse && d > 110) o *= Math.max(0, (140 - d) / 30)
           el.style.opacity = o.toFixed(2)
           el.classList.toggle('is-far', d > 90)
         }
@@ -425,7 +449,7 @@ async function boot(): Promise<void> {
     }
 
     const v = explorer.viewState()
-    minimap.draw({ x: v.x, z: v.z }, v.yaw, mode === 'overview' ? { x: explorer.orbit.target.x, z: explorer.orbit.target.z } : undefined)
+    if (!coarse || labelTick % 2 === 0) minimap.draw({ x: v.x, z: v.z }, v.yaw, mode === 'overview' ? { x: explorer.orbit.target.x, z: explorer.orbit.target.z } : undefined)
     pipeline.render(raw, mode)
     labels.render(world.scene, explorer.camera)
   }
@@ -470,7 +494,7 @@ async function boot(): Promise<void> {
     lastTick = now
     if (setp.open && !panelWasOpen) pacer.probe()
     panelWasOpen = setp.open
-    if (!pacer.tick(tick, settings.fps)) return
+    if (!pacer.tick(tick, coarse && !u.started ? 5 : settings.fps)) return
     frame()
     fpsFrames++
     if (now - fpsT0 >= 500) {
@@ -500,12 +524,14 @@ async function boot(): Promise<void> {
         }),
       )
   }
+  document.getElementById('boot-screen')?.remove()
   document.body.classList.add('is-ready')
   // 場景載入完成：稍等第一批畫面（著色器編譯）畫完，就在背景預先下載導覽影片
   window.setTimeout(() => cine.preloadVideo(), 1500)
 }
 
 void boot().catch((err: unknown) => {
+  document.getElementById('boot-screen')?.remove()
   console.error(err)
   const el = document.getElementById('ui')
   const msg = String((err as Error)?.message ?? err).replace(/[<>&]/g, '')

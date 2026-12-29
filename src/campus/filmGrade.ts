@@ -75,7 +75,7 @@ export class FilmGrade {
     private reduced: boolean,
   ) {
     this.enabled =
-      renderer.capabilities.logarithmicDepthBuffer &&
+      !coarse && renderer.capabilities.logarithmicDepthBuffer &&
       (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))
     if (this.enabled && !coarse) this.tracking = new ActorMotion(scene)
     renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -136,7 +136,9 @@ export class FilmGrade {
         console.warn('無法建立 HDR 畫面，已切換為直接繪製', error)
       }
     }
-    renderSplit(this.renderer, this.scene, this.camera)
+    // 手機已使用單一對數深度緩衝；不要再跑遠近兩輪或配置 HDR 歷史貼圖。
+    if (this.coarse && this.renderer.capabilities.logarithmicDepthBuffer) this.renderer.render(this.scene, this.camera)
+    else renderSplit(this.renderer, this.scene, this.camera)
   }
   private compose(dt: number, mode: string) {
     const c = this.camera,

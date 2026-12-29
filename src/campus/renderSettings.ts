@@ -38,7 +38,7 @@ export const TOUR_PLAYS: readonly { id: TourPlay; label: string }[] = [
   { id: 'video', label: t('影片') },
   { id: 'live', label: t('即時 3D') },
 ]
-export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, music: true, tour: 'live' }
+export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, music: true, tour: 'video' }
 
 const KEY = 'shucampus.render'
 
@@ -52,8 +52,8 @@ const defaultStore = (): Store | undefined => {
 }
 
 /** 讀取設定；沒有、損毀或值不合法時用預設值 */
-export function loadSettings(store: Store | undefined = defaultStore()): RenderSettings {
-  const s: RenderSettings = { ...DEFAULT_SETTINGS }
+export function loadSettings(store: Store | undefined = defaultStore(), mobile = false): RenderSettings {
+  const s: RenderSettings = { ...DEFAULT_SETTINGS, fps: mobile ? 30 : DEFAULT_SETTINGS.fps }
   try {
     const raw = store?.getItem(KEY)
     if (!raw) return s

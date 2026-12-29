@@ -19,12 +19,12 @@ const files = walk('dist').map(path => {
 const sum = pred => files.filter(pred).reduce((n, f) => n + f.wire, 0)
 const js = sum(f => f.path.endsWith('.js'))
 const fonts = sum(f => f.path.endsWith('.woff2'))
-// 導覽影片（dist/tour/*.mp4）在場景載入完成後才於背景預先下載其中一支（不阻擋首次顯示），不算進首次載入
+// 以下是全部資產大小（含兩套校園資產），不是單一裝置實際進站傳輸量。手機按下導覽後才下載影片。
 const isTourVideo = f => /[\\/]tour[\\/][^\\/]+\.mp4$/.test(f.path)
 const transfer = sum(f => !f.path.endsWith('.txt') && !isTourVideo(f))
 const tourVideo = sum(isTourVideo)
-const mb = n => `${(n / MB).toFixed(2)} MB`
-console.log(`bundle (gzip): js ${mb(js)} / fonts ${mb(fonts)} / first-load transfer ${mb(transfer)}${tourVideo ? ` (+ tour videos ${mb(tourVideo)}, one is preloaded in the background after the scene is ready)` : ''}`)
+const mb = n => `${(n / MB).toFixed(2)} MiB`
+console.log(`bundle (gzip): js ${mb(js)} / fonts ${mb(fonts)} / all non-video assets ${mb(transfer)}${tourVideo ? ` (+ tour videos ${mb(tourVideo)}, on demand on mobile)` : ''}`)
 const over = Object.entries({ js, fonts }).filter(([k, v]) => v > BUDGET[k])
 if (over.length) {
   for (const [k, v] of over) console.error(`over budget: ${k} ${mb(v)} > ${mb(BUDGET[k])}`)

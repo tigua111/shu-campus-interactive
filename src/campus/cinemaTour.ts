@@ -76,12 +76,12 @@ export interface CinemaTourOptions {
 
 /**
  * 電影感自動導覽：
- * 按下「自動導覽」→ 畫面暗下、上下黑邊滑入 → 依 cinema.ts 的鏡頭表運鏡（約 2 分 50 秒）＋電影調色＋器樂配樂＋文字字幕
+ * 按下「自動導覽」→ 畫面暗下、上下黑邊滑入 → 依 cinema.ts 的鏡頭表運鏡（約 2 分 50 秒）＋電影調色＋器樂配樂＋學生走位
  * → 片尾淡黑後自動退出；左上「退出導覽」或 Esc 可隨時退出，回到原本的操作模式與位置。
  *
  * 播放方式：
  * - video（預設）：播放預錄好的同一段導覽影片（含調色與配樂）。導覽期間 3D 完全不繪製，只剩影片硬體解碼，
- *   舊電腦、手機也流暢。字幕、字卡、黑邊、按鈕與進度線仍由網頁依影片時間疊上。影片無法載入或播放時，
+ *   舊電腦、手機也流暢。片頭尾字卡、黑邊、按鈕與進度線仍由網頁依影片時間疊上。影片無法載入或播放時，
  *   自動改為即時 3D，從同一秒接續。
  * - live：即時繪製 3D（畫質、幀率依設定面板）。
  */
@@ -325,7 +325,8 @@ export class CinemaTour {
     this.overlay.setVeil(veil)
     this.overlay.setTitle(p.titleOn && this.phase === 'play')
     this.overlay.setEnd(p.endOn && this.phase === 'play')
-    this.overlay.setCaption(p.shot?.cap, p.capOn && this.phase === 'play' && !this.scout)
+    // 不疊加地點字幕與人物對話；僅保留片頭、片尾與操作按鈕。
+    this.overlay.setCaption(null, false)
     this.overlay.setProgress(this.t / CINE_TOTAL)
     this.overlay.setLoading(!!video && this.phase === 'play' && this.waitT > LOADING_AFTER)
     if (this.phase === 'play' && this.t >= CINE_TOTAL) {
@@ -363,6 +364,9 @@ export class CinemaTour {
       cam.lookAt(p.look)
       if (p.roll) cam.rotateZ(p.roll)
       this.setFov(p.fov)
+      cam.updateProjectionMatrix()
+      cam.projectionMatrix.elements[8] += p.shift
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
     }
     const sc = this.scout
     if (sc) this.o.world.setShadowFocus(sc.look[0], sc.look[2], sc.pos[1] - sc.look[1] > 30)
@@ -374,6 +378,7 @@ export class CinemaTour {
     this.stopMusic()
     this.stopVideo()
     if (this.snap) explorer.restore(this.snap)
+    explorer.camera.updateProjectionMatrix()
     this.snap = null
     world.setGuides(true)
     document.body.classList.remove('is-cine')
@@ -416,7 +421,7 @@ export class CinemaTour {
     return v
   }
 
-  /** 寬於 16:9 的畫面填滿（上下由黑邊遮住）；較窄的畫面（直向手機、4:3 平板）完整顯示不裁切 */
+  /** 記錄直向手機或平板版型；所有畫幅均完整呈現影片 */
   private fitVideo(): void {
     this.video?.classList.toggle('is-fit', this.size.w / Math.max(1, this.size.h) < 16 / 9 - 0.02)
   }
@@ -540,6 +545,11 @@ export class CinemaTour {
     this.waitT = 0
     if (!v) return
     v.pause()
+    if (this.o.saveData?.() && v.hasAttribute('src')) {
+      v.removeAttribute('src')
+      v.preload = 'none'
+      v.load()
+    }
     v.volume = 1
   }
 

@@ -125,9 +125,10 @@ describe('設定讀寫', () => {
     const d = new Map<string, string>()
     return { getItem: (k: string) => d.get(k) ?? null, setItem: (k: string, v: string) => void d.set(k, v) }
   }
-  it('沒有設定時用預設值（自動畫質、60 FPS、配樂開、導覽即時描繪）', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ quality: 'auto', fps: 60, music: true, tour: 'live' })
+  it('沒有設定時用預設值（自動畫質、60 FPS、配樂開、導覽使用預錄影片）', () => {
+    expect(DEFAULT_SETTINGS).toEqual({ quality: 'auto', fps: 60, music: true, tour: 'video' })
     expect(loadSettings(mem())).toEqual(DEFAULT_SETTINGS)
+    expect(loadSettings(mem(), true)).toEqual({ ...DEFAULT_SETTINGS, fps: 30 })
     expect(loadSettings(undefined)).toEqual(DEFAULT_SETTINGS)
   })
   it('存入後讀回相同值', () => {

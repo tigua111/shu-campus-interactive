@@ -1421,13 +1421,13 @@ body.is-cine #labels {
 .cine:focus {
   outline: none;
 }
-/* 以影片播放導覽：影片在最底層，寬於 16:9 的螢幕填滿（上下由黑邊遮住），較窄的螢幕（直向手機、平板）完整顯示 */
+/* 以影片播放導覽：影片在最底層，直向與超寬螢幕都完整呈現館名、行人與店面 */
 .cine-video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   background: #000;
   opacity: 0;
   pointer-events: none;
@@ -1490,7 +1490,7 @@ body.is-cine #labels {
   justify-content: space-between;
   gap: 16px;
   padding: 0 calc(18px + var(--safe-r)) 0 calc(18px + var(--safe-l));
-  background: #000;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 75%), transparent);
   transition: transform 0.95s cubic-bezier(0.65, 0, 0.35, 1);
 }
 .cine-top {
@@ -1499,6 +1499,7 @@ body.is-cine #labels {
   transform: translateY(-101%);
 }
 .cine-bottom {
+  background: linear-gradient(to top, rgb(0 0 0 / 65%), transparent);
   bottom: 0;
   padding-bottom: min(var(--safe-b), calc(var(--cine-bar) - 24px));
   transform: translateY(101%);

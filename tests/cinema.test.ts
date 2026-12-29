@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { BUILDINGS, NEIGHBORS, groundHeight, walkHeight } from '../src/campus/data'
 import { pointInPolygon } from '../src/campus/geometry'
+import { librarySideFloor } from '../src/campus/libraryRoute'
+import { lowerShop } from '../src/campus/shopWalk'
+import { TourCast, scenes } from '../src/campus/tourCast'
 import * as THREE from 'three'
 import { ANGLES, CINE_TOTAL, SHOTS, cinePose, veilAt } from '../src/campus/cinema'
 
 const base = (pts: { x: number; z: number }[]) => Math.min(...pts.map(p => groundHeight(p.x, p.z)))
 const solids = [
-  ...BUILDINGS.map(b => ({ name: b.name, pts: b.pts, top: base(b.pts) + b.h })),
-  ...NEIGHBORS.map(n => ({ name: n.id, pts: n.pts, top: base(n.pts) + n.h })),
+  ...BUILDINGS.map(b => ({ id: b.id, name: b.name, pts: b.pts, top: base(b.pts) + b.h })),
+  ...NEIGHBORS.map(n => ({ id: n.id, name: n.id, pts: n.pts, top: base(n.pts) + n.h })),
 ]
 
 describe('電影導覽時間軸', () => {
@@ -17,12 +20,33 @@ describe('電影導覽時間軸', () => {
     expect(SHOTS[SHOTS.length - 1].t1).toBe(CINE_TOTAL)
     expect(Math.abs(CINE_TOTAL - 169.48)).toBeLessThan(0.3)
   })
-  it('字幕都是繁體中文且不空白', () => {
-    for (const s of SHOTS) {
-      if (!s.cap) continue
-      expect(s.cap.title.length).toBeGreaterThan(1)
-      expect(s.cap.text).toMatch(/[\u4e00-\u9fff]/)
-      expect(s.cap.text).not.toMatch(/[们这为来说门车观讯]/)
+  it('商店街四鏡、圖書館從立面走到入口，不再安排廣電大樓或地點字幕', () => {
+    expect(SHOTS.some(s => s.id === 'media')).toBe(false)
+    expect(SHOTS.find(s => s.id === 'shops')?.angles).toHaveLength(4)
+    const library = SHOTS.find(s => s.id === 'library')!
+    expect(library.angles).toHaveLength(3)
+    for (let t = library.t0; t < library.t1; t += 0.25) {
+      const {pos,look} = cinePose(t)
+      expect(look.y - pos.y).toBeGreaterThan(-1)
+      expect(look.z).toBeLessThan(-48)
+    }
+    for (let t = 0; t < CINE_TOTAL; t += 0.25) expect(cinePose(t).capOn).toBe(false)
+  })
+  it('導覽學生跟隨時間行走，跳轉可重現，未安排演員的鏡頭清空', () => {
+    const cast = new TourCast()
+    const state = (t: number) => cast.sample(t).map(w => [w.pos.x,w.pos.z,w.y,w.distance])
+    expect(scenes.length).toBeGreaterThanOrEqual(7)
+    for (const [a,b,paths] of scenes) {
+      expect(ANGLES.some(s => s.t0 === a && s.t1 === b)).toBe(true)
+      const initial = state(a)
+      expect(initial).toHaveLength(paths.length)
+      const after = state(a + 1)
+      for (let i = 0; i < paths.length; i++) {
+        expect(after[i][3] - initial[i][3]).toBeGreaterThan(1)
+        expect(Math.hypot(after[i][0]-initial[i][0], after[i][1]-initial[i][1])).toBeGreaterThan(1)
+      }
+      expect(state(72)).toEqual([])
+      expect(state(a)).toEqual(initial)
     }
   })
   it('開場與片尾全黑、轉場淡黑', () => {
@@ -40,11 +64,21 @@ describe('電影導覽時間軸', () => {
       let minClear = Infinity
       for (let t = sp.t0; t <= sp.t1 - 0.01; t += 0.1) {
         const p = cinePose(t).pos
-        const floor = sp.angle.inside ? walkHeight(p.x, p.z) : groundHeight(p.x, p.z)
+        // The hillside above these two shop interiors is not the lower retail floor.
+        const store = SHOTS[sp.shot].id === 'shops' && sp.index >= 2
+        const deck = SHOTS[sp.shot].id === 'library' && sp.index > 0
+        const floor = store ? lowerShop(p.x, p.z) : deck ? librarySideFloor(p.x, p.z, p.y-1.6)
+          : sp.angle.inside ? walkHeight(p.x, p.z, p.y-1.6) : groundHeight(p.x, p.z)
+        if (deck) expect(floor).toBe(38.05)
+        if (floor == null) throw new Error(`${id} 鏡頭在牆內或店外`)
         const c = p.y - floor
         minClear = Math.min(minClear, c)
         if (c < 1.2) bad.push(`${id} t=${t.toFixed(1)} 離地 ${c.toFixed(2)}`)
-        for (const b of solids) if (p.y < b.top + 1 && pointInPolygon({ x: p.x, z: p.z }, b.pts)) bad.push(`${id} t=${t.toFixed(1)} 在 ${b.name} 裡`)
+        for (const b of solids) {
+          // The surveyed bridge runs through the obsolete solid L1 footprint.
+          if (deck && floor === 38.05 && b.id === 'L1') continue
+          if (p.y < b.top + 1 && pointInPolygon({ x: p.x, z: p.z }, b.pts)) bad.push(`${id} t=${t.toFixed(1)} 在 ${b.name} 裡`)
+        }
       }
       report.push(`${id}: 最小離地 ${minClear.toFixed(1)} m`)
     }
@@ -59,8 +93,7 @@ describe('電影導覽時間軸', () => {
       expect(spans[spans.length - 1].t1).toBe(s.t1)
       for (let k = 1; k < spans.length; k++) expect(spans[k].t0).toBe(spans[k - 1].t1)
       for (const a of spans) expect(a.t1 - a.t0).toBeGreaterThanOrEqual(2.5)
-      // 隧道內是一條連續推軌；其餘有字幕的地點都要換角度
-      if (s.cap && s.id !== 'tunnel') expect(spans.length, s.id).toBeGreaterThanOrEqual(2)
+      expect(spans.length, s.id).toBeGreaterThanOrEqual(2)
     }
   })
   /** 時間 t 的 16:9 畫面中 target 的位置（−1～1；上下各約 12% 被電影黑邊蓋住，|y| 要小於 0.75 才看得到） */
@@ -71,6 +104,7 @@ describe('電影導覽時間軸', () => {
     cam.position.copy(p.pos)
     cam.lookAt(p.look)
     cam.updateProjectionMatrix()
+    cam.projectionMatrix.elements[8] += p.shift
     cam.updateMatrixWorld()
     const v = target.clone().project(cam)
     return { p, inFrame: v.z < 1 && Math.abs(v.x) < 0.85 && Math.abs(v.y) < 0.7, v }

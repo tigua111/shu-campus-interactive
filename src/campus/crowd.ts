@@ -1,3 +1,4 @@
+import { TourCast } from './tourCast'
 import { inWest } from './westWalk'
 import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
@@ -219,6 +220,18 @@ export class CampusCrowd {
     this.bubble.style.left = `${Math.max(half, Math.min(innerWidth - half, x))}px`
     this.bubble.style.top = `${Math.max(this.bubble.offsetHeight + Math.min(95, innerHeight * 0.2), y)}px`
   }
+  private cast?: TourCast
+  private previousTourTime = -1
+  tour(t: number) {
+    this.prompt.hidden = this.bubble.hidden = true
+    this.available = false
+    const students = (this.cast ??= new TourCast()).sample(t)
+    this.graphics.group.visible = students.length !== 0
+    if (!students.length) return
+    const dt = t - this.previousTourTime
+    this.previousTourTime = t
+    this.graphics.draw(students, t, dt > 0 && dt < 0.1 ? dt : 1 / 24, 1)
+  }
   update(dt: number, walking: boolean, paused: boolean) {
     const active = walking && !this.story.blocking && !paused
     this.graphics.group.visible = walking
@@ -268,9 +281,9 @@ export class CampusCrowd {
     const halfAngle = Math.atan(camera.aspect * Math.tan((camera.fov * Math.PI) / 360))
     for (const w of this.sim.people) {
       const d = dist(v, w.pos)
-      if (d > 54 || d < 0.36) continue
+      if (d > (this.maxPeople < 20 ? 33 : 54) || d < 0.36) continue
       const a = Math.abs(deltaAngle(bearing(v, w.pos) - v.yaw))
-      if (a > Math.PI * 0.63 && d > 2.8) continue
+      if (a > (this.maxPeople < 20 ? halfAngle + 0.2 : Math.PI * 0.63) && d > 2.8) continue
       people.push(w)
       if (d > 13 || Math.abs(v.y - w.y) > 2.8) continue
       const score = d + 3 * a
