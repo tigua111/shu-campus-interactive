@@ -1,20 +1,26 @@
 import * as THREE from 'three'
+import { restoreColumns } from '../src/campus/mobileGeometry'
 // @ts-ignore Node's builtins are used only in Vitest.
 import { readFileSync } from 'node:fs'
 // @ts-ignore Node's builtins are used only in Vitest.
 import { gunzipSync } from 'node:zlib'
 
-export function packScene(key:'west'|'east', names:string[]) {
-  const raw=new Uint8Array(gunzipSync(readFileSync(`public/campus/${key}.bin`)))
-  const offset=4+new DataView(raw.buffer).getUint32(0,true)
-  const {pieces}=JSON.parse(new TextDecoder().decode(raw.subarray(4,offset)))
+export function packScene(key:'west'|'east'|'court', names:string[], mobile=false) {
+  const raw=new Uint8Array(gunzipSync(readFileSync(`public/campus/${mobile?'mobile/':''}${key}.bin`)))
+  const view=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
+  const offset=4+view.getUint32(0,true)
+  const {pieces,columns}=JSON.parse(new TextDecoder().decode(raw.subarray(4,offset)))
+  restoreColumns(raw.subarray(offset),columns)
   const floats=([p,n]:number[])=>new Float32Array(raw.buffer,offset+p,n/4)
+  const bytes=([p,n]:number[])=>new Uint8Array(raw.buffer,offset+p,n)
   const scene=new THREE.Scene()
   for(const o of pieces) {
     const name=`${o.b}/${o.k}/${o.j}`
     if(!names.includes(name)) continue
     const g=new THREE.BufferGeometry()
     g.setAttribute('position',new THREE.BufferAttribute(floats(o.p),3))
+    if(o.n) g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(raw.buffer,offset+o.n[0],o.n[1]),3,true))
+    if(o.c) g.setAttribute('color',new THREE.BufferAttribute(bytes(o.c),o.c[1]/(o.p[1]/12),true))
     const type=o.p[1]/12>65535 ? Uint32Array : Uint16Array
     g.setIndex(new THREE.BufferAttribute(new type(raw.buffer,offset+o.i[0],o.i[1]/type.BYTES_PER_ELEMENT),1))
     const mat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
