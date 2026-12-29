@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { heightAt, lower, middle, pierEdge, returnEdge, stairLocal, stairPoint, turnEdge } from './libraryRoute'
+import { removeLibraryLandingSign } from './librarySeam'
 
 type P = [number,number,number] // u, v, altitude
 const name = 'library:outer-return'
@@ -124,6 +125,8 @@ export function finishLibrary(scene:THREE.Scene) {
   const shell=get(0),stone=get(24),tile=get(30)
   if(!shell||!stone||!tile)return
   const group=new THREE.Group();group.name=name
+  // Remove only the obsolete grille and its backing inside the landing.
+  removeLibraryLandingSign(scene)
   removeDirectory(shell)
   removeDirectory(stone)
   adjustPier(shell)

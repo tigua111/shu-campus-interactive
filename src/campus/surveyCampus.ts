@@ -12,6 +12,7 @@ import { surveyRails } from './surveyRails'
 import { RailIndex, worldRails } from './railCollision'
 import { finishPaving } from './plazaPaving'
 import { installAffairsDoor } from './affairsDoor'
+import { fitFacadeSigns } from './facadeSigns'
 import { plazaPoint, terraceLamp } from './plazaWalk'
 import * as THREE from 'three'
 import type { CampusWorld } from './world'
@@ -45,7 +46,7 @@ async function image(blob: Blob): Promise<HTMLImageElement> {
 }
 async function load(name: Key | 'audway', mobile = false) {
   const decode = async (path: string, small: boolean) => {
-    const response = await fetch(path)
+    const response = await fetch(name==='east' ? `${path}?hall=north1` : path)
     if (!response.ok || !response.body) throw new Error(`${name} : ${response.status}`)
     const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
     const size = new DataView(buffer).getUint32(0,true)
@@ -201,6 +202,7 @@ export async function installSurvey(world: CampusWorld, mobile = false) {
     finishLibrary(world.scene)
     openLibraryPassage(world.scene)
     installAffairsDoor(world.scene)
+    fitFacadeSigns(world.scene)
     moveStairLamp(world.scene)
     finishWestForest(world.scene)
   }

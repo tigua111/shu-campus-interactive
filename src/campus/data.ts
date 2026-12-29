@@ -1,3 +1,4 @@
+import { northFloor } from './audSteps'
 import { landingHeight, layout, routes, streetIndex, streetsForMap } from './managementWay'
 import { audBase as audWayBase, audFloor, audOutline, audSolids } from './audWay'
 import { floorAt, frontDatum, shopWalk, westEnabled } from './westWalk'
@@ -465,6 +466,11 @@ export const ROUTE: Vec2[] = (() => {
   const iAud = out.findIndex(p => Math.abs(p.x - 103) < 1.5 && Math.abs(p.z + 51.5) < 1.5)
   if (iAud > 0) out.splice(iAud, 0, { x: 96.5, z: -40.6 }, { x: 102.3, z: -40.6 }, { x: 102.3, z: -48.6 })
   if (westEnabled) {
+    // The hall's restored stair plinth occupies the previous -51.5 m line.
+    for (const p of out) if (p.x>=103 && p.x<=138 && Math.abs(p.z+51.5)<.1) {
+      p.z=-49
+      if (p.x===138) p.x=141
+    }
     const east = out.findIndex(p => p.x > shopWalk[shopWalk.length - 1].x && p.z < 0)
     out.splice(4, east - 4, ...shopWalk)
   }
@@ -1131,6 +1137,10 @@ function partHeight(s: StairPart, x: number, z: number): number {
  * 天橋下的通道有上下兩層，cur（目前站立高度）較接近哪一層就站在哪一層；未給 cur 時取地面層。
  */
 export function walkHeight(x: number, z: number, cur?: number): number {
+  if (westEnabled && z< -44.49 && x>101 && x<140) {
+    const north=northFloor(x,z,cur)
+    if (north!==undefined) return north
+  }
   if (westEnabled && x>145 && x<149 && z>19 && z<28) {
     const connection=landingHeight(x,z)
     if (connection !== undefined) return connection

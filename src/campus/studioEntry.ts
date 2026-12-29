@@ -2,12 +2,30 @@ import * as THREE from 'three'
 import { plazaLocal, plazaPoint } from './plazaWalk'
 import { studioU } from './studioWall'
 
-// Three superimposed facades cover the same doorway used by studioWalk.
+// The outdoor packs contain opaque stand-ins at r=7.11 and 7.24. Their
+// baked window images hide the actual studio behind the r=7.16 glass.
+// Only remove these panels, not the curved sill, framing, or sign.
+function clearStudioGlass(scene: THREE.Scene) {
+  const glass = scene.getObjectByName('STUDIO/i_food/19') as THREE.Mesh | undefined
+  if (!glass?.geometry.index) return
+  for (const name of ['PLAZA/zone_c/44','PLAZA/zone_c/45','GLASS/p_plaza3/2']) {
+    scene.getObjectByName(name)?.removeFromParent()
+  }
+  // Don't tint the view through the window or mutate a shared material.
+  if (glass.userData.clearPane) return
+  glass.material = new THREE.MeshBasicMaterial({
+    color: 0xebf8ff, transparent: true, opacity: .035, depthWrite: false,
+    side: THREE.DoubleSide, forceSinglePass: true,
+  })
+  glass.castShadow = glass.receiveShadow = false
+  glass.userData.clearPane = true
+}
+
 // Cut complete panel bays, including the sill, without cutting the sign above.
 export function openStudioEntry(scene:THREE.Scene) {
+  clearStudioGlass(scene)
   const point = new THREE.Vector3()
-  for (const name of ['PLAZA/zone_c/32','PLAZA/zone_c/44','PLAZA/zone_c/45',
-    'GLASS/p_plaza3/2','GLASS/p_plaza3/3','STUDIO/i_food/18','STUDIO/i_food/19']) {
+  for (const name of ['PLAZA/zone_c/32','GLASS/p_plaza3/3','STUDIO/i_food/18','STUDIO/i_food/19']) {
     const mesh = scene.getObjectByName(name) as THREE.Mesh | undefined
     if (!mesh?.geometry.index) continue
     const index = mesh.geometry.index, pos = mesh.geometry.getAttribute('position')

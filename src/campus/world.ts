@@ -2552,6 +2552,11 @@ export class CampusWorld {
       if (inReplacement(q.x,q.z) || !isWalkable(q, 1.2)) continue
       spots.push(q)
     }
+    // Preserve the alternating positions elsewhere; the restored hall now spans this lane.
+    if (westEnabled) for (let i=spots.length-1;i>=0;i--) {
+      const {x,z}=spots[i]
+      if (x>100.9 && x<139.6 && z> -55.5 && z< -50.4) spots.splice(i,1)
+    }
     const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.1, 4.2, 6), new THREE.MeshLambertMaterial({ color: 0x2f2f33 }), spots.length)
     const head = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff3d2 }), spots.length)
     const m = new THREE.Matrix4()

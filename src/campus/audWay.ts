@@ -1,4 +1,5 @@
 import type * as THREE from 'three'
+import { meetNorthGround, northRails } from './audSteps'
 import type { Rail } from './railCollision'
 
 // Teacher's p_n1/4 → zone_e/0,1 → zone_e/2,8. The former east pack
@@ -85,6 +86,7 @@ export function fitAudWay(east:THREE.Group) {
       }
     }
   }
+  meetNorthGround(east)
 }
 
 // Corresponding p_hall ground solids. Stair plinths project past the OSM wall.
@@ -93,6 +95,7 @@ export const audSolids = [
   [134.9,-26.1,139.92,16.55],[134.9,-43.9,137.48,-26],[137.45,-33.6,139.58,-26],
 ]
 export const audRails: Rail[] = [
+  ...northRails,
   // zone_e/34: top landing opens to the east, with a separate lower passage to the west.
   [141.827,19.72,-2.065,143.59,19.72,-2.065,.025],
   [141.827,19.72,-2.065,141.827,19.72,-.205,.025],
