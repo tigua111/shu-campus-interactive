@@ -1,0 +1,44 @@
+# 世新大學 3D 數位校園導覽：Apache 設定
+# 把本檔複製到網站資料夾（與 index.html 同一層），根目錄或子路徑（例如 /campus3d/）都適用。
+#
+# 需求：
+#   - 該資料夾允許 .htaccess：AllowOverride FileInfo Indexes Options（或 All）
+#   - 建議啟用模組：sudo a2enmod headers expires deflate && sudo systemctl reload apache2
+#     （沒有啟用的模組，對應段落會自動略過，網站仍可正常使用）
+# 已在 Apache 2.4.58（Ubuntu 24.04）實測。
+
+DirectoryIndex index.html
+Options -Indexes
+AddDefaultCharset utf-8
+
+# 正確的檔案類型（舊版 Apache 可能不認得 .woff2）
+AddType text/javascript .js
+AddType application/json .json
+AddType font/woff2 .woff2
+AddType video/mp4 .mp4
+
+# 壓縮：主程式約 1.1 MB，首次載入壓縮後傳輸約 0.35 MB
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml text/plain
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  # 內容安全政策：網站只載入自己的檔案。要讓學校首頁用 <iframe> 嵌入時，
+  # 把學校網域加在 frame-ancestors 'self' 後面，例如 frame-ancestors 'self' https://www.example.edu.tw
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
+  # 快取：首頁與 version.json 每次確認；程式與樣式（檔名含雜湊值）長期快取；字型、圖片與導覽影片（網址帶版本 ?v=）7 天
+  # 導覽影片不要壓縮（上面 DEFLATE 只列文字類型）：Apache 預設支援分段下載（Range），影片才能邊下載邊播
+  <FilesMatch "\.(html|json)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "\.(js|css)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.(woff2|png|txt|mp4)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+</IfModule>

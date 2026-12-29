@@ -1,0 +1,17 @@
+世新大學・3D 數位校園導覽
+Copyright (c) 2026 tigua111. 著作權所有，保留一切權利（All rights reserved）。
+
+本專案之程式碼、3D 場景、介面設計與相關文件，未經著作權人書面授權，
+不得複製、修改、散布、公開傳輸、再授權或用於任何商業用途。
+取得授權者，依雙方簽訂之合約或授權書所定之範圍使用。
+
+本專案使用之第三方元件與資料，依其各自授權條款，不受上述限制：
+- three.js — MIT License（public/THIRD-PARTY-NOTICES.txt）
+- Sora 字型 — SIL Open Font License 1.1（public/fonts/Sora-OFL.txt）
+- 建築輪廓、步道與道路資料 — © OpenStreetMap 貢獻者，Open Database License (ODbL) 1.0
+  （tools/geo/osm.json 及由其衍生之 src/campus/site.ts 中的資料）
+- 鄰近建物位置與樹冠範圍 — 參考內政部國土測繪中心圖資判讀
+
+公開使用本網站時，須保留來源面板中的 OpenStreetMap／ODbL 聲明，
+以及網站中的 THIRD-PARTY-NOTICES.txt 與 fonts/Sora-OFL.txt。
+詳見 docs/資料來源與授權.md。

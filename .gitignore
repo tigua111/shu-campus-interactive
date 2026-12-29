@@ -1,0 +1,10 @@
+node_modules/
+dist/
+shots/
+demo-site/
+tools/geo/site.json
+tools/geo/site_check_*.jpg
+
+# pnpm release 輸出
+release/
+__pycache__/

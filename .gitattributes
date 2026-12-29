@@ -1,0 +1,13 @@
+# 交付用原始碼壓縮檔（git archive）不含的檔案：開發範本殘留與內部判讀紀錄
+.gitattributes export-ignore
+.manus-starter-init.json export-ignore
+app.config.ts export-ignore
+template.json export-ignore
+research-notes.md export-ignore
+research-notes-geo.md export-ignore
+ideas.md export-ignore
+# 國土測繪中心第 19 層正射影像原圖：適用該中心服務使用條款、非開放資料圖層，不隨原始碼散布。
+# 需要時以 python3 tools/fetch_ortho.py 自行介接下載（見 docs/資料來源與授權.md）
+tools/geo/ortho_nlsc_19.jpg export-ignore
+# 壓縮檔裡自動填入原始碼版本（供 pnpm release 寫入 version.json）
+scripts/source-commit.txt export-subst
