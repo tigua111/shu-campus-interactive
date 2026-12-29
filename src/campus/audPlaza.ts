@@ -7,9 +7,10 @@
  * - 學校廣場：紅色菱格方塊＋灰色連鎖磚帶的鋪面。
  * - 八風舞台：深色基座、背側深色弧牆、白色柱列、白色扁圓碟形頂（OSM shelter 位置、w059 頂寬約 12 m）。
  * - 後校門：紅磚柱＋石帽＋柱頂黑色古典燈、黑色雙開鐵門（白天內開）；門內西側綠色四角攢尖頂警衛室。
- * 全部是程序幾何與程序貼圖；照片只作造型參考，未作貼圖。步行高度見 data.ts STAIR_PARTS／walkHeight。
+ * 植栽沿用校園模型材質，其餘為程序幾何與程序貼圖。步行高度見 data.ts STAIR_PARTS／walkHeight。
  */
 import * as THREE from 'three'
+import { crownGeometry, plantMaterial, treeStem } from './foliage'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js'
 import { AREAS, AUD_2F, AUD_WALL_X, BACK_GATE, STAGE, STAIR_PARTS, audBase, groundHeight, stairH0, type Building, type Vec2 } from './data'
@@ -421,9 +422,6 @@ const M = (() => {
       terraceTop: lam(0xb8b3aa),
       granite: lam(0x8c8e8b),
       soil: lam(0x4a3a2c),
-      podocarpus: lam(0x2c5a2e),
-      podocarpus2: lam(0x376b37),
-      trunk: lam(0x5b4433),
       magenta: lam(0xc8177a),
       redAccent: lam(0xa92836),
       redDeep: lam(0x75232c),
@@ -604,13 +602,9 @@ export function addAuditoriumFront(ctx: PlazaCtx): void {
     b.box(m.white, 102.95, W, g0 + 0.75, g0 + 0.82, -39.85, -34.95)
     b.box(m.soil, 103.1, W - 0.05, g0 + 0.82, g0 + 0.86, -39.7, -35.1)
     for (const z of [-39.0, -37.4, -35.8]) {
-      const c1 = new THREE.ConeGeometry(0.6, 1.6, 10)
-      c1.translate(103.8, g0 + 0.86 + 0.25 + 0.8, z)
-      b.add(m.podocarpus, c1)
-      const c2 = new THREE.ConeGeometry(0.42, 1.3, 10)
-      c2.translate(103.8, g0 + 0.86 + 1.5 + 0.65, z)
-      b.add(m.podocarpus2, c2)
-      b.rod(m.trunk, new THREE.Vector3(103.8, g0 + 0.86, z), new THREE.Vector3(103.8, g0 + 1.2, z), 0.07)
+      const pine = crownGeometry(.6, 'pine').scale(1, 2.1, 1).rotateY(z * 2)
+      b.add(plantMaterial(), pine.translate(103.8, g0 + 2.39, z))
+      b.add(plantMaterial('bark'), treeStem(.9, .08, true).translate(103.8, g0 + 1.3, z))
       ctx.obstacles.push({ x: 103.8, z, r: 0.85 })
     }
     b.flush(ctx.scene)

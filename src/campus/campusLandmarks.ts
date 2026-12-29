@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { crownGeometry, plantMaterial } from './foliage'
 import { Batch, meterBox } from './audPlaza'
 import { DECK_H } from './data'
 import { signTexture } from './textures'
@@ -160,7 +161,7 @@ export function readingStatue(g: THREE.Group) {
   const b = new Batch()
   const bronze = new THREE.MeshPhongMaterial({ color: 0x53766a, specular: 0x81998e, shininess: 18 })
   const wood = new THREE.MeshLambertMaterial({ color: 0x784331 })
-  const bush = new THREE.MeshLambertMaterial({ color: 0x638454 })
+  const bush = plantMaterial()
   const stone = new THREE.MeshLambertMaterial({ map: surface('stone'), color: 0x595d61 })
   const ellipsoid = (x: number, y: number, z: number, w: number, h: number, d: number) =>
     b.add(bronze, new THREE.SphereGeometry(1, 16, 10).scale(w, h, d).translate(x, y, z))
@@ -188,7 +189,7 @@ export function readingStatue(g: THREE.Group) {
   for (let i = 0; i < 24; i++) {
     const x = (i - 11.5) * 0.21
     b.boxAt(wood, 0.191, 3.42, 0.2, x, 1.85, -1.59)
-    b.add(bush, new THREE.IcosahedronGeometry(0.21, 1).translate(x, 1.55 + 0.05 * Math.cos(i), -1.27))
+    b.add(bush, crownGeometry(.21, 'shrub').rotateY(i).translate(x, 1.55 + 0.05 * Math.cos(i), -1.27))
   }
   letters(g, '世新大學', '', 2.32, 0.57, 0.46, 3.12, -1.47, '#d34c3b')
   b.flush(g)

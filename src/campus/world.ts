@@ -1,5 +1,6 @@
 import { inReplacement, inWest, oldWalks, underlay, westEnabled } from './westWalk'
 import * as THREE from 'three'
+import { crownGeometry, hedgeGeometry, palmGeometry, plantMaterial, treeStem } from './foliage'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js'
@@ -1814,26 +1815,24 @@ export class CampusWorld {
           scene.add(l)
         }
       }
-      const hedgeMats = [new THREE.MeshLambertMaterial({ color: 0x3c6a32 }), new THREE.MeshLambertMaterial({ color: 0x467a3a })]
       let k = 0
       for (let x = 162.5; x < 186; x += 3, k++) {
         const h = 1.3 + ((k * 37) % 5) * 0.06
-        const m = box(3.05, h, 1.1, hedgeMats[k % 2])
+        const m = new THREE.Mesh(hedgeGeometry(3.05, h, 1.1), plantMaterial())
         m.position.set(x + 1.5, at(x + 1.5, 193.5) + h / 2 - 0.1, 193.5)
         scene.add(m)
       }
-      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6a5242 })
-      const leaf = new THREE.MeshLambertMaterial({ color: 0x4f8a3e, flatShading: true })
       for (const [tx, tz] of [
         [170.5, 194.9],
         [181.5, 195.4],
       ]) {
         const y = at(tx, tz)
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 3.4, 7), trunkMat)
+        const trunk = new THREE.Mesh(treeStem(3.4, .2), plantMaterial('bark'))
         trunk.position.set(tx, y + 1.7, tz)
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.0, 1), leaf)
+        const crown = new THREE.Mesh(crownGeometry(2), plantMaterial())
         crown.position.set(tx, y + 4.4, tz)
         crown.scale.set(1, 0.85, 1)
+        crown.rotation.y = trunk.rotation.y = tx
         crown.castShadow = trunk.castShadow = true
         scene.add(trunk, crown)
       }
@@ -2459,11 +2458,12 @@ export class CampusWorld {
     }
     const normal = trees.filter(t => !t.palm)
     const palms = trees.filter(t => t.palm)
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 3, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a33 }), normal.length)
-    const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.4, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), normal.length)
+    const trunk = new THREE.InstancedMesh(treeStem(), plantMaterial('bark'), normal.length)
+    const crown = new THREE.InstancedMesh(crownGeometry(2.4), plantMaterial(), normal.length)
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
     const col = new THREE.Color()
+    const upAxis = new THREE.Vector3(0, 1, 0)
     normal.forEach((t, i) => {
       const sy = t.s * (0.9 + r() * 0.5)
       const spin = r() * 6
@@ -2472,15 +2472,16 @@ export class CampusWorld {
       const plaza = t.x >= grid.x0 && t.x <= grid.x1 && t.z >= grid.z0 && t.z <= grid.z1
       const stem = plaza ? 1.48 : 1
       const radius = plaza ? .85 : 1.1
-      m.compose(new THREE.Vector3(t.x, y + 1.5 * t.s * stem, t.z), q.identity(), new THREE.Vector3(t.s, t.s * stem, t.s))
+      m.compose(new THREE.Vector3(t.x, y + 1.5 * t.s * stem, t.z), q.setFromAxisAngle(upAxis, spin), new THREE.Vector3(t.s, t.s * stem, t.s))
       trunk.setMatrixAt(i, m)
       m.compose(new THREE.Vector3(t.x, y + 3 * t.s * stem + 1.6 * sy, t.z), q.setFromEuler(new THREE.Euler(0, spin, 0)), new THREE.Vector3(t.s * radius, sy, t.s * radius))
       crown.setMatrixAt(i, m)
-      if (t.s >= 1.5) col.setHSL(0.25 + r() * 0.07, 0.36 + r() * 0.16, 0.12 + r() * 0.08)
-      else col.setHSL(0.24 + r() * 0.08, 0.4 + r() * 0.18, 0.16 + r() * 0.08)
+      // Retain three draws per tree for deterministic placement and orientation.
+      const warm = r() * .16, cool = r() * .1, light = (t.s >= 1.5 ? .52 : .66) + r() * .29
+      col.setRGB(light * (.84 + warm), light, light * (.91 + cool))
       crown.setColorAt(i, col)
     })
-    // 保留原來的實例順序與色彩，分區後主鏡頭和日照相機可各自剔除整片樹林。
+    // 保留原來的實例順序與分布，分區後主鏡頭和日照相機可各自剔除整片樹林。
     const cells = new Map<string, number[]>()
     normal.forEach((t, i) => {
       const key = `${Math.floor(t.x / 84)}:${Math.floor(t.z / 84)}`
@@ -2506,16 +2507,18 @@ export class CampusWorld {
     }
 
     if (palms.length) {
-      const pTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.28, 10, 6), new THREE.MeshLambertMaterial({ color: 0x9a8f7f }), palms.length)
-      const pCrown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.0, 1.1, 7, 1, true), new THREE.MeshLambertMaterial({ color: 0x6fb04a, side: THREE.DoubleSide }), palms.length)
+      const pTrunk = new THREE.InstancedMesh(treeStem(10, .28, true), plantMaterial('palm'), palms.length)
+      const pCrown = new THREE.InstancedMesh(palmGeometry(), plantMaterial('frond'), palms.length)
+      pTrunk.name = 'palm-trunk'
+      pCrown.name = 'palm-leaf'
       palms.forEach((t, i) => {
         const y = groundHeight(t.x, t.z)
         m.compose(new THREE.Vector3(t.x, y + 5, t.z), q.identity(), new THREE.Vector3(1, 1, 1))
         pTrunk.setMatrixAt(i, m)
-        m.compose(new THREE.Vector3(t.x, y + 9.8, t.z), q.setFromEuler(new THREE.Euler(Math.PI, i, 0)), new THREE.Vector3(1, 1, 1))
+        m.compose(new THREE.Vector3(t.x, y + 9.98, t.z), q.setFromAxisAngle(upAxis, i), new THREE.Vector3(1, 1, 1))
         pCrown.setMatrixAt(i, m)
       })
-      pTrunk.castShadow = pCrown.castShadow = true
+      pTrunk.castShadow = pCrown.castShadow = pTrunk.receiveShadow = pCrown.receiveShadow = true
       this.scene.add(pTrunk, pCrown)
     }
   }
@@ -2613,13 +2616,13 @@ export class CampusWorld {
       const g = new THREE.Group()
       const bed = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.9, z1 - z0), new THREE.MeshLambertMaterial({ color: 0x8d8478 }))
       bed.position.y = 0.45
-      const shrub = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 0.4, 1.0, z1 - z0 - 0.4), new THREE.MeshLambertMaterial({ color: 0x3f6f35 }))
+      const shrub = new THREE.Mesh(hedgeGeometry(x1 - x0 - 0.4, 1.0, z1 - z0 - 0.4), plantMaterial())
       shrub.position.y = 1.3
       const wall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.1, z1 - z0 + 3), new THREE.MeshLambertMaterial({ color: 0xc9c3b8 }))
       wall.position.set(x1 - cx + 0.3, 0.55, 1.5)
       g.add(bed, shrub, wall)
       for (const [dx, dz, r] of [[-1.2, -3.5, 1.6], [1.0, 1.5, 1.9], [-0.8, 4.2, 1.4]] as const) {
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), new THREE.MeshLambertMaterial({ color: 0x4d8a3c, flatShading: true }))
+        const crown = new THREE.Mesh(crownGeometry(r), plantMaterial())
         crown.position.set(dx, 2.6 + r * 0.6, dz)
         g.add(crown)
       }
@@ -2679,7 +2682,7 @@ export class CampusWorld {
       rail.position.set(x, y + 5.1, z)
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.7, 14), new THREE.MeshLambertMaterial({ color: 0x9b7465 }))
       pot.position.set(x, y + 0.35, z + 1.6)
-      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 1), new THREE.MeshLambertMaterial({ color: 0x4d8a3c, flatShading: true }))
+      const bush = new THREE.Mesh(crownGeometry(.8, 'shrub'), plantMaterial())
       bush.position.set(x, y + 1.1, z + 1.6)
       for (const m of [slab, rail, pot, bush]) {
         m.castShadow = true
@@ -2919,9 +2922,9 @@ export class CampusWorld {
       const g = new THREE.Group()
       const lawn = new THREE.Mesh(new THREE.BoxGeometry(6, 0.25, 3.6), new THREE.MeshLambertMaterial({ color: 0x5f9e4a }))
       lawn.position.y = 0.12
-      const hedge = new THREE.MeshLambertMaterial({ color: 0x3f6f35 })
+      const hedge = plantMaterial()
       for (const dz of [-1.9, 1.9]) {
-        const h = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.6, 0.35), hedge)
+        const h = new THREE.Mesh(hedgeGeometry(6.2, 0.6, 0.35), hedge)
         h.position.set(0, 0.3, dz)
         g.add(h)
       }
@@ -3434,7 +3437,7 @@ export class CampusWorld {
       const pl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.65, 1.2), new THREE.MeshLambertMaterial({ color: 0xa8a092 }))
       pl.position.set(px, at(px, pz) + 0.32, pz)
       pl.castShadow = pl.receiveShadow = true
-      const hedge = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.6, 0.95), new THREE.MeshLambertMaterial({ color: 0x3f6b33 }))
+      const hedge = new THREE.Mesh(hedgeGeometry(2.3, 0.6, 0.95), plantMaterial())
       hedge.position.set(px, at(px, pz) + 0.92, pz)
       scene.add(pl, hedge)
       this.obstacles.push({ x: px - 0.7, z: pz, r: 0.7 }, { x: px + 0.7, z: pz, r: 0.7 })
@@ -3677,8 +3680,8 @@ export class CampusWorld {
     pave(48, 72, t => Math.min(-16, lowerSouth(t) - 4.5), t => lowerSouth(t) - 0.12, 0x34592c, 0.04)
     {
       const rr = rng(4307)
-      const geo = new THREE.IcosahedronGeometry(1, 1)
-      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff })
+      const geo = crownGeometry(1, 'shrub')
+      const mat = plantMaterial()
       const N = 90
       const inst = new THREE.InstancedMesh(geo, mat, N)
       const m4 = new THREE.Matrix4()
@@ -3693,7 +3696,7 @@ export class CampusWorld {
         m4.makeScale(r0 * (1 + rr() * 0.4), r0 * 0.75, r0 * (1 + rr() * 0.4))
         m4.setPosition(p.x, at(p.x, p.z) + r0 * 0.45, p.z)
         inst.setMatrixAt(n, m4)
-        inst.setColorAt(n, col.setHSL(0.27 + rr() * 0.06, 0.45, 0.22 + rr() * 0.1))
+        inst.setColorAt(n, col.setScalar(.68 + rr() * .32))
         n++
       }
       inst.count = n
@@ -3799,7 +3802,7 @@ export class CampusWorld {
     this.capture('obj:adm-planters', '行政大樓前紅磚花台', () => {
       const brick = new THREE.MeshLambertMaterial({ map: surface('clay'), color: 0xc5a99e })
       const soil = new THREE.MeshLambertMaterial({ color: 0x2f5a2c })
-      const shrub = new THREE.MeshLambertMaterial({ color: 0x2c5a2a })
+      const shrub = plantMaterial()
       for (const [t0, t1] of [
         [1.5, 21],
         [29, 38.5],
@@ -3815,7 +3818,7 @@ export class CampusWorld {
           const top = new THREE.Mesh(new THREE.BoxGeometry(len - 0.1, 0.06, 1.3), soil)
           top.position.set(p.x, y + 0.82, p.z)
           top.rotation.y = aYaw
-          const b = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), shrub)
+          const b = new THREE.Mesh(crownGeometry(.55, 'shrub'), shrub)
           b.position.set(p.x, y + 1.25, p.z)
           b.scale.set(len * .96, .92, 1.07)
           b.rotation.y = aYaw
@@ -3992,7 +3995,7 @@ export class CampusWorld {
         if (nearLift(q, 3) || distToPolyline(q, [D2_STAIR_A, D2_STAIR_B]) < 1.5) continue
         pos.push(new THREE.Vector3(q.x, terrainHeight(q.x, q.z) + 0.45, q.z))
       }
-      const hedge = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.62, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), pos.length)
+      const hedge = new THREE.InstancedMesh(crownGeometry(0.62, 'shrub'), plantMaterial(), pos.length)
       const m4 = new THREE.Matrix4()
       const col = new THREE.Color()
       const rr = rng(77)
@@ -4000,7 +4003,7 @@ export class CampusWorld {
         const sc = 0.85 + rr() * 0.35
         m4.compose(v, new THREE.Quaternion(), new THREE.Vector3(sc, sc * 0.8, sc))
         hedge.setMatrixAt(i, m4)
-        hedge.setColorAt(i, col.setHSL(0.25 + rr() * 0.04, 0.45, 0.24 + rr() * 0.06))
+        hedge.setColorAt(i, col.setScalar(.68 + rr() * .32))
       })
       hedge.castShadow = true
       g.add(hedge)
@@ -4021,14 +4024,14 @@ export class CampusWorld {
           pos.push({ v: new THREE.Vector3(q.x, terrainHeight(q.x, q.z) + sc * 0.55, q.z), s: sc })
         }
       }
-      const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), pos.length)
+      const mesh = new THREE.InstancedMesh(crownGeometry(1, 'shrub'), plantMaterial(), pos.length)
       const m4 = new THREE.Matrix4()
       const col = new THREE.Color()
       pos.forEach((o, i) => {
         m4.compose(o.v, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rr() * 6.28, 0)), new THREE.Vector3(o.s * 1.15, o.s * 0.85, o.s))
         mesh.setMatrixAt(i, m4)
         // 空拍中坡面是淺黃綠（陽光面）與深綠交錯
-        mesh.setColorAt(i, col.setHSL(0.24 + rr() * 0.08, 0.34 + rr() * 0.18, rr() < 0.25 ? 0.24 + rr() * 0.06 : 0.13 + rr() * 0.08))
+        mesh.setColorAt(i, col.setScalar(.68 + rr() * .32))
       })
       mesh.castShadow = true
       mesh.receiveShadow = true

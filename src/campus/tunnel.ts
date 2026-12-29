@@ -6,9 +6,10 @@
  *   柱間不鏽鋼框展示櫃（公告、海報、電視）；牆頂連續不鏽鋼斜罩（燈條往拱頂打光）；拱頂暖色拱形燈條、監視器。
  * - 地坪：米色＋淡粉小方磚，深灰磚帶分格（中央與兩側縱帶、每 1.5 m 一道橫帶），兩側排水格柵。
  * - 校內出口：白色小方塊馬賽克拱圈＋紅磚壁墩，四周藤蔓、蕨類與姑婆芋。
- * 全部是程序幾何與程序貼圖；照片只作造型參考。
+ * 植栽沿用校園模型材質，其餘為程序幾何與程序貼圖。
  */
 import * as THREE from 'three'
+import { crownGeometry, plantMaterial } from './foliage'
 import { Batch, canvasTex, rand, type PlazaCtx } from './audPlaza'
 import { GATE_OPEN_HALF, GATE_UF, TUNNEL_AXIS, TUNNEL_GATE_D, TUNNEL_HALF, TUNNEL_SPRING, frameToWorld, groundHeight, type Vec2 } from './data'
 
@@ -302,7 +303,7 @@ function makeMats() {
       return lam(0xffffff, { map: t, emissive: 0x6c6c6c, emissiveMap: t })
     })(),
     vine: lam(0xffffff, { map: rep(vineTexture(87, '#2f4a26'), 2, 2) }),
-    leaf: lam(0xffffff, { map: vineTexture(89, '#3d6a2c') }),
+    leaf: plantMaterial(),
     bigLeaf: lam(0x4f8a3a, { side: THREE.DoubleSide }),
     stem: lam(0x5d7a3a),
   }
@@ -588,7 +589,7 @@ export function addTunnelExit(ctx: PlazaCtx): THREE.Mesh[] {
   // 藤蔓團（拱頂上緣、兩側、垂掛）
   const r = rand(97)
   const blob = (x: number, y: number, z: number, rad: number, sy = 0.8) => {
-    const s = new THREE.IcosahedronGeometry(rad, 1)
+    const s = crownGeometry(rad, 'shrub').rotateY(x + y)
     s.scale(1, sy, 0.7)
     s.translate(x, y, z)
     B.add(M.leaf, s)

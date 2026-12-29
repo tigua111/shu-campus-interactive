@@ -8,9 +8,10 @@
  * - 世界大樓 W 一樓騎樓：黑色懸挑雨遮＋黑鋼柱、赭紅木格柵牆、赭紅木平台（前緣一階）與黑長凳。
  * - 校門前：圓柱形修剪灌木排、校園地圖看板、矮盆栽、不鏽鋼柱＋紅色拉帶、灰色石材鋪面＋紅磚斜紋；
  *   公車亭、紅綠燈桿＋禁止迴轉牌、紅色路緣。
- * 全部是程序幾何與程序貼圖；照片只作造型參考，未作貼圖。步行高度見 data.ts STAIR_PARTS（gs-*、jr-*、w-deck*）。
+ * 植栽沿用校園模型材質，其餘為程序幾何與程序貼圖。步行高度見 data.ts STAIR_PARTS（gs-*、jr-*、w-deck*）。
  */
 import * as THREE from 'three'
+import { crownGeometry, palmGeometry, plantMaterial, treeStem } from './foliage'
 import { Batch, canvasTex, rand, type PlazaCtx } from './audPlaza'
 import { GATE_OPEN_HALF, GSR, JR, BUILDINGS, GATE_UF, J_FACE, PATHS, J_PODIUM, STAIR_PARTS, W_FACE, clipHalf, frameToWorld, groundHeight, stairBase, type Building, type StairFrame, type StairPart, type Vec2 } from './data'
 import { addSolid, distToPolyline } from './geometry'
@@ -194,19 +195,6 @@ function plankTexture(): THREE.CanvasTexture {
       const tone = 0.85 + r() * 0.25
       g.fillStyle = `rgb(${Math.round(128 * tone)},${Math.round(56 * tone)},${Math.round(42 * tone)})`
       g.fillRect(0, y + 1, 256, 15)
-    }
-  })
-}
-function leafTexture(seed: number, a: string, b: string): THREE.CanvasTexture {
-  return canvasTex(128, 128, g => {
-    const r = rand(seed)
-    g.fillStyle = a
-    g.fillRect(0, 0, 128, 128)
-    for (let i = 0; i < 520; i++) {
-      g.fillStyle = r() < 0.55 ? b : 'rgba(20,40,16,0.35)'
-      g.beginPath()
-      g.arc(r() * 128, r() * 128, 1.5 + r() * 3, 0, Math.PI * 2)
-      g.fill()
     }
   })
 }
@@ -522,24 +510,6 @@ function stripeTexture(): THREE.CanvasTexture {
     }
   })
 }
-/** 仙丹花：綠葉＋紅花簇 */
-function ixoraTexture(): THREE.CanvasTexture {
-  return canvasTex(128, 128, g => {
-    const r = rand(101)
-    g.fillStyle = '#3f6a2c'
-    g.fillRect(0, 0, 128, 128)
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = r() < 0.5 ? '#2f5222' : '#6b9a44'
-      g.fillRect(r() * 128, r() * 128, 4, 3)
-    }
-    for (let i = 0; i < 26; i++) {
-      const x = r() * 128
-      const y = r() * 128
-      g.fillStyle = '#d8322a'
-      for (let k = 0; k < 7; k++) g.fillRect(x + (r() - 0.5) * 9, y + (r() - 0.5) * 9, 3, 3)
-    }
-  })
-}
 /** 「無菸人行道」告示牌（14755） */
 function noSmokeTexture(): THREE.CanvasTexture {
   const t = canvasTex(120, 170, g => {
@@ -626,8 +596,7 @@ function makeMats() {
     nose: lam(0x6d6c69),
     slat: lam(0xffffff, { map: slatTexture() }),
     plank: lam(0xffffff, { map: tex(plankTexture(), 1 / 2.5, 1 / 2.5) }),
-    topiary: lam(0xffffff, { map: leafTexture(51, '#355c27', '#5c8a3c') }),
-    shrub: lam(0xffffff, { map: leafTexture(53, '#3d6a2c', '#6c9a45') }),
+    shrub: plantMaterial(),
     pot: lam(0x5b5a57),
     red: lam(0xb03a32),
     yellow: lam(0xe0a92a),
@@ -647,7 +616,6 @@ function makeMats() {
     terrazzo: lam(0xffffff, { map: tex(graniteTexture('#c4c1bb', null, 17), 1 / 1.2, 1 / 1.2) }),
     grate: lam(0xffffff, { map: tex(grateTexture(), 1 / 0.6, 1 / 0.4) }),
     stripe: lam(0xffffff, { map: tex(stripeTexture(), 1 / 0.6, 1 / 0.6) }),
-    ixora: lam(0xffffff, { map: ixoraTexture() }),
     noSmoke: lam(0xffffff, { map: noSmokeTexture() }),
     planter: lam(0x8e9193),
     concrete: lam(0xa7a7a2),
@@ -875,7 +843,7 @@ export function addJPodium(g: THREE.Group, b: Building, base: number, top: numbe
   // 階頂灌木與小樹
   const r = rand(61)
   const ball = (U: number, D: number, y: number, rad: number) => {
-    const s = new THREE.IcosahedronGeometry(rad, 1)
+    const s = crownGeometry(rad, 'shrub')
     s.scale(1, 0.8, 1)
     const p = FJ.w(U, D)
     s.translate(p.x, y + rad * 0.55, p.z)
@@ -885,7 +853,7 @@ export function addJPodium(g: THREE.Group, b: Building, base: number, top: numbe
   for (let U = -f.len + 1.5; U < -3.6; U += 1.4 + r()) ball(U, P.setUpper + 0.6 + r() * 1.2, base + P.high, 0.55 + r() * 0.35)
   for (const U of [-34, -22, -11]) {
     const p = FJ.w(U, 3.4)
-    B.rod(M.steelDark, new THREE.Vector3(p.x, base + P.high, p.z), new THREE.Vector3(p.x, base + P.high + 2.6, p.z), 0.12)
+    B.add(plantMaterial('bark'), treeStem(2.48, .15).scale(.69, 1, .69).translate(p.x, base + P.high + 1.24, p.z))
     ball(U, 3.4, base + P.high + 2.1, 1.5)
   }
   // 樓梯塔（gate frame；比主體高一層）：位在新聞大樓東凸塊後方，東面朝校門西側內凹樓梯的頂平台（2026-11-04 街景、14775）
@@ -1026,7 +994,7 @@ export function addGateStairs(ctx: PlazaCtx): void {
       [-14.3, 4.0, 0.7],
       [-16.2, 3.7, 0.6],
     ]) {
-      const sh = new THREE.IcosahedronGeometry(r, 1)
+      const sh = crownGeometry(r, 'shrub')
       sh.scale(1, 0.8, 1)
       const p = F.w(U, D)
       sh.translate(p.x, wt + r * 0.5, p.z)
@@ -1049,11 +1017,11 @@ export function addGateStairs(ctx: PlazaCtx): void {
       const g0 = F.gh((U0 + U1) / 2, s1.z0) + 0.14
       F.box(M.planter, U0, U1, g0 - 0.1, g0 + 0.5, s1.z0 + 0.05, s1.z1 - 0.02)
       for (const D of [s1.z0 + 0.35, s1.z0 + 0.85]) {
-        const sh = new THREE.IcosahedronGeometry(0.28, 1)
+        const sh = crownGeometry(0.28, 'flower')
         sh.scale(1, 0.75, 1)
         const p = F.w((U0 + U1) / 2, D)
         sh.translate(p.x, g0 + 0.66, p.z)
-        B.add(M.ixora, sh)
+        B.add(M.shrub, sh)
       }
     }
     // 白色落水管（14775）：凸塊東面與背牆交接處垂直落下，底部沿凸塊東面牆腳往街側轉
@@ -1087,7 +1055,7 @@ export function addGateStairs(ctx: PlazaCtx): void {
       const g0 = F.gh(U, D) + 0.14
       F.box(M.planter, U - 0.35, U + 0.35, g0, g0 + 0.32, D - 0.2, D + 0.2)
       for (const a of [-0.17, 0.17]) {
-        const sh = new THREE.IcosahedronGeometry(0.2, 1)
+        const sh = crownGeometry(0.2, 'shrub')
         sh.scale(1, 0.8, 1)
         const p = F.w(U + a, D)
         sh.translate(p.x, g0 + 0.42, p.z)
@@ -1111,11 +1079,11 @@ export function addGateStairs(ctx: PlazaCtx): void {
       F.box(M.planter, U - 0.5, U + 0.5, g0 - 0.1, g0 + 0.55, D - 0.28, D + 0.28)
       F.box(M.yellow, U - 0.51, U + 0.51, g0 + 0.4, g0 + 0.47, D - 0.29, D + 0.29)
       for (const a of [-0.28, 0, 0.28]) {
-        const sh = new THREE.IcosahedronGeometry(0.3, 1)
+        const sh = crownGeometry(0.3, 'flower')
         sh.scale(1, 0.75, 1)
         const p = F.w(U + a, D)
         sh.translate(p.x, g0 + 0.72, p.z)
-        B.add(M.ixora, sh)
+        B.add(M.shrub, sh)
       }
       F.obs(ctx, U - 0.3, D, 0.4, 0.95)
       F.obs(ctx, U + 0.3, D, 0.4, 0.95)
@@ -1638,12 +1606,10 @@ export function addGatePlaza(ctx: PlazaCtx): void {
       for (const a of [4.95, 5.95, 6.95]) {
         const U = k * a
         const p = F.w(U, -0.75)
-        const c = new THREE.CylinderGeometry(0.5, 0.55, 2.3, 14, 1)
-        c.translate(p.x, g0 + 0.42 + 1.15, p.z)
-        B.add(M.topiary, c)
-        const t = new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)
-        t.translate(p.x, g0 + 2.72, p.z)
-        B.add(M.topiary, t)
+        for (let i = 0; i < 5; i++) {
+          const leaf = crownGeometry(i === 4 ? .48 : .55, 'shrub').rotateY(i * 2.4 + a)
+          B.add(M.shrub, leaf.translate(p.x, g0 + .83 + .47 * i, p.z))
+        }
         F.obs(ctx, U, -0.75, 0.62)
       }
       B.flush(ctx.scene)
@@ -1734,27 +1700,6 @@ function busMats() {
       g.fillRect(0, 0, 256, 256)
     }
   })
-  const fan = canvasTex(256, 136, g => {
-    // 蒲葵扇形葉：自葉柄放射的裂片（透明底，alphaTest）
-    g.clearRect(0, 0, 256, 136)
-    const r = rand(79)
-    const cx = 128
-    const cy = 132
-    for (let i = 0; i < 30; i++) {
-      const a = Math.PI * (1.04 + (0.92 * i) / 29)
-      const len = 104 + r() * 24
-      const half = 0.034
-      const l = 70 + Math.floor(r() * 40)
-      g.fillStyle = `rgb(${46 + Math.floor(r() * 20)},${l + 30},${38 + Math.floor(r() * 16)})`
-      g.beginPath()
-      g.moveTo(cx, cy)
-      g.lineTo(cx + Math.cos(a - half) * len * 0.9, cy + Math.sin(a - half) * len * 0.9)
-      g.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len)
-      g.lineTo(cx + Math.cos(a + half) * len * 0.9, cy + Math.sin(a + half) * len * 0.9)
-      g.closePath()
-      g.fill()
-    }
-  })
   const skirt = canvasTex(64, 128, g => {
     g.fillStyle = '#7a6244'
     g.fillRect(0, 0, 64, 128)
@@ -1782,9 +1727,9 @@ function busMats() {
     frame: lam(0x3c4146),
     infoGray: lam(0xc9ccce),
     machine: lam(0x8fa198),
-    fan: lam(0xffffff, { map: fan, alphaTest: 0.45, side: THREE.DoubleSide }),
+    fan: plantMaterial('frond'),
     skirt: lam(0xffffff, { map: skirt, side: THREE.DoubleSide }),
-    trunk: lam(0x8a7f70),
+    trunk: plantMaterial('palm'),
     sleeve: lam(0xffffff, { map: sleeve }),
     seat: lam(0xb9bec2),
   }
@@ -1895,26 +1840,15 @@ const RED_OFF = 0x3a1512
 const AMBER_OFF = 0x3a2f12
 const GREEN = 0x3ee07a
 const GREEN_OFF = 0x123a1e
-/** 蒲葵（華盛頓椰子型）：灰褐樹幹、冠下枯葉裙、16 片扇形葉 */
+/** 蒲葵（華盛頓椰子型）：灰褐樹幹、冠下枯葉裙、22 片扇形葉 */
 function fanPalm(B: Batch, BM: BusMats, p: Vec2, g: number, H: number, seed: number): void {
-  const r = rand(seed)
-  const trunk = new THREE.CylinderGeometry(0.21, 0.3, H - 0.6, 8)
+  const trunk = treeStem(H - 0.6, .3, true)
   trunk.translate(p.x, g + (H - 0.6) / 2, p.z)
   B.add(BM.trunk, trunk)
   const sk = new THREE.CylinderGeometry(0.46, 0.3, 1.25, 10, 1, true)
   sk.translate(p.x, g + H - 1.0, p.z)
   B.add(BM.skirt, sk)
-  const n = 22
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + r() * 0.25
-    const e = i % 3 === 0 ? 0.55 + r() * 0.4 : i % 3 === 1 ? 0.1 + r() * 0.3 : -0.45 + r() * 0.3
-    const leaf = new THREE.PlaneGeometry(3.1, 1.65)
-    leaf.translate(0, 0.82 + 0.75, 0)
-    const m = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - e))
-    m.setPosition(p.x, g + H - 0.3, p.z)
-    leaf.applyMatrix4(m)
-    B.add(BM.fan, leaf)
-  }
+  B.add(BM.fan, palmGeometry(true).rotateY(seed * 2.4).translate(p.x, g + H - .3, p.z))
 }
 /** 黃黑護套＋鋼桿 */
 function signalPole(B: Batch, F: FB, M: ReturnType<typeof mats>, BM: BusMats, U: number, D: number, g: number, h: number): void {
