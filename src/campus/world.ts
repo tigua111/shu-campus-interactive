@@ -2450,7 +2450,8 @@ export class CampusWorld {
     if (westEnabled) {
       for (let i=trees.length-1;i>=0;i--) {
         const t=trees[i]
-        if (!inReplacement(t.x,t.z)) continue
+        const inAudWay = t.x > 91 && t.x < 145 && t.z > 15 && t.z < 22.5
+        if (!inAudWay && !inReplacement(t.x,t.z)) continue
         const oi=t.obs?this.obstacles.indexOf(t.obs):-1
         if (oi>=0) this.obstacles.splice(oi,1)
         trees.splice(i,1)

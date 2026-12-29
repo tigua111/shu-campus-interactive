@@ -1,3 +1,4 @@
+import { audBase as audWayBase, audFloor, audOutline, audSolids } from './audWay'
 import { floorAt, frontDatum, shopWalk, westEnabled } from './westWalk'
 /**
  * 世新大學校園配置資料（真實座標版）。
@@ -378,6 +379,11 @@ export const NEIGHBORS: Neighbor[] = [
 ]
 export const PATHS: PathLine[] = SITE.paths.map(p => ({ id: p.id, kind: p.kind, w: p.w, pts: sitePath(p) }))
 export const AREAS: Area[] = SITE.areas.map(a => ({ id: a.id, kind: a.kind, pts: DORM_IDS.has(a.id) ? a.poly.map(v).map(shiftDorm) : warpLine(a.poly.map(v), true) }))
+if (westEnabled) {
+  AREAS.push({ id: 'aud-way', kind: 'plaza', pts: audOutline.map(([x,z]) => ({x,z})) })
+  const hall = BUILDINGS.find(b => b.id === 'A')!
+  for (const [x,z,x1,z1] of audSolids) hall.ground.push([{x,z},{x:x1,z},{x:x1,z:z1},{x,z:z1}])
+}
 // 大禮堂西牆前（截水溝以東）：花台、SHU 字、樓梯腳與側樓梯下穿越通道的紅灰磚鋪面
 AREAS.push({ id: 'aud-front', kind: 'plaza', pts: [{ x: 96.6, z: -50 }, { x: 104.6, z: -50 }, { x: 104.6, z: -4 }, { x: 96.6, z: -4 }] })
 // 大禮堂北側步道與 aud-apron 缺角之間有約 4 cm 細縫（隧道拉直後主動線取樣點恰落在縫上）：步道加寬 0.4 m 補平
@@ -894,6 +900,10 @@ for (const a of AREAS) {
 
 /** 一樓地形高程（不含二樓平台與圓環階梯；地形網格用） */
 export function terrainBaseHeight(x: number, z: number): number {
+  const h = originalTerrain(x,z)
+  return westEnabled ? audWayBase(x,z,h) : h
+}
+function originalTerrain(x: number, z: number): number {
   const h = deckRearHeight(x, z, bankHeight(x, z, splitHeight(x, z, rawHeight(x, z)))) + frontDatum(x,z)
   if (!SPORTS || !SPORTS_BOX) return h
   if (x < SPORTS_BOX.x0 - FLAT_MARGIN || x > SPORTS_BOX.x1 + FLAT_MARGIN || z < SPORTS_BOX.z0 - FLAT_MARGIN || z > SPORTS_BOX.z1 + FLAT_MARGIN) return h
@@ -904,7 +914,7 @@ export function terrainBaseHeight(x: number, z: number): number {
 }
 /** 步行地面高程（公尺，海拔）：一樓地形＋二樓平台／圓環階梯 */
 export function groundHeight(x: number, z: number): number {
-  return floorAt(x,z) ?? deckHeight(x, z, terrainBaseHeight(x, z))
+  return floorAt(x,z) ?? audFloor(x,z) ?? deckHeight(x, z, terrainBaseHeight(x, z))
 }
 
 // ─── 大禮堂西側樓梯、2F 入口平台與側門天橋（2026-10-10 地面影片 VID_20261005_115341_000–004）──────

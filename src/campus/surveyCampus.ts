@@ -1,3 +1,4 @@
+import { audRails, fitAudWay } from './audWay'
 import { finishWestForest } from './westForest'
 import { finishLibrary } from './libraryLanding'
 import { openLibraryPassage } from './libraryOpening'
@@ -39,7 +40,7 @@ async function image(blob: Blob) {
     return img
   } finally { URL.revokeObjectURL(url) }
 }
-async function load(name: Key) {
+async function load(name: Key | 'audway') {
   const response = await fetch(`./campus/${name}.bin`)
   if (!response.ok || !response.body) throw new Error(`${name} : ${response.status}`)
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -143,7 +144,12 @@ export async function installSurvey(world: CampusWorld) {
   world.scene.userData.survey = status
   await Promise.all((Object.keys(replacements) as Key[]).map(async key => {
     try {
-      const group = await load(key)
+      const [group, way] = await Promise.all([load(key), key === 'east' ? load('audway') : undefined])
+      if (way) {
+        group.add(...way.children.slice())
+        group.userData.triangles += way.userData.triangles
+        fitAudWay(group)
+      }
       // Detached solids remain as lightweight label-ray proxies, never raycast the millions of decorative triangles.
       const r = replacements[key]
       for (const id of r.buildings) {
@@ -155,7 +161,7 @@ export async function installSurvey(world: CampusWorld) {
       world.scene.add(group)
       status[key] = group.userData.triangles
     } catch (e) {
-      if (key === 'west') {
+      if (key === 'west' || key === 'east') {
         // The survey routes and their visible surfaces are inseparable.
         const backup = new URL(location.href)
         backup.searchParams.set('campus','original')
@@ -178,6 +184,7 @@ export async function installSurvey(world: CampusWorld) {
     finishWestForest(world.scene)
   }
   const rails = builtRails(world.scene)
+  if (status.east) rails.push(...audRails)
   for (const key of Object.keys(surveyRails) as Key[]) if (status[key]) rails.push(...surveyRails[key])
   worldRails.set(world.obstacles, new RailIndex(rails))
 }
