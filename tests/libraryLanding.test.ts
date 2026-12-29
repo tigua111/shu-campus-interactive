@@ -32,7 +32,26 @@ describe('外梯與紅磚梯的建模銜接',()=>{
     expect(floorAt(q.x,q.z,28)).toBeLessThan(28.36)
     expect(floorAt(q.x,q.z,32)).toBeGreaterThan(32)
   })
-  it('長椅、導覽牆和立柱不可穿越',()=>{
-    for (const [x,z] of [[-111.12,-32.36],[-113.13,-34.14],[-113.15,-35.53]]) expect(index.contains({x,z},31.95)).toBe(true)
+  it('斜置導覽牆移除，保留旁邊的長椅和立柱',()=>{
+    for (const [x,z] of [[-112.55,-36.77],[-113.15,-35.53]]) expect(index.contains({x,z},31.95)).toBe(true)
+    for (const q of resample([{x:-112.47,z:-33.55},{x:-114.62,z:-35.5}],.05)) {
+      expect(index.contains(q,31.95)).toBe(false)
+      expect(floorAt(q.x,q.z,31.95)).toBeCloseTo(31.95)
+    }
+  })
+  it('圖書館折返梯平台至電梯前的橘色天橋可來回通行',()=>{
+    const path=[[-112.27,-47.71],[-111.4,-48.22],[-103.87,-34.87]].map(([x,z])=>({x,z}))
+    let p=path[0]
+    for (const q of resample([...path,path[1],path[0]],.05)) {
+      expect(index.move(p,q,38.05)).toEqual(q)
+      expect(westStep(p,q,38.05)).toEqual(q)
+      expect(floorAt(q.x,q.z,38.05)).toBeCloseTo(38.05)
+      p=q
+    }
+  })
+  it('橋下不吸上橋，橋面不延伸進電梯井',()=>{
+    expect(floorAt(-105.72,-38.3,31.95)).toBeCloseTo(31.95)
+    expect(floorAt(-105.72,-38.3,38.05)).toBe(38.05)
+    expect(floorAt(-103.34,-33.9,38.05)).not.toBe(38.05)
   })
 })

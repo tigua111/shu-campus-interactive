@@ -5,9 +5,7 @@ import type { Rail } from './railCollision'
 // keep the heights at BOTH ends. Do not join consecutive rows across openings.
 export const surveyRails: Record<'west' | 'court' | 'east', Rail[]> = {
   west: [
-    // Library directory, timber canopy supports and the benches on the platform.
-    [-112.482,33.11,-33.565,-115.102,33.11,-35.901,.136],
-    [-111.65,32.77,-32.01,-110.51,32.77,-32.69,.267],
+    // Library timber canopy supports and the benches on the platform.
     [-109.99,32.77,-33.00,-105.78,32.77,-35.48,.267],
     [-113.17,32.77,-37.11,-111.99,32.77,-36.46,.25],
     [-113.15,33.12,-35.53,-113.14,33.12,-35.53,.108],
@@ -38,7 +36,7 @@ export const surveyRails: Record<'west' | 'court' | 'east', Rail[]> = {
     [-111.512, 39, -50.856, -102.974, 39, -35.067, 0.055],
     [-112.731, 39.081, -48.833, -113.884, 39.859, -48.21, 0.055],
     // p_library/12
-    [-105.174, 33.09, -35.182, -111.852, 33.09, -31.239, 0.08],
+    [-105.174, 33.09, -35.182, -109.784, 33.09, -32.460, 0.08],
     // p_library/11
     [-118.731, 36.48, -45.475, -116.291, 36.48, -40.962, 0.065],
     [-113.054, 36.48, -42.713, -116.309, 36.48, -40.953, 0.065],

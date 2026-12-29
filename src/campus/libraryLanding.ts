@@ -81,17 +81,32 @@ function buildReturn(group:THREE.Group,stone:THREE.Mesh,tile:THREE.Mesh) {
   walls.build(group,tile,'library:tiled-supports')
 }
 
-// The screen wall and the short pier are part of a shared baked mesh. Only
-// move their original corner vertices, including the matching coping piece.
-function adjustCorners(mesh:THREE.Mesh,cap:boolean) {
+// The freestanding directory and its coping each occupy one closed box
+// inside a shared mesh. Match all three corners so adjoining faces stay intact.
+function removeDirectory(mesh:THREE.Mesh) {
+  const g=mesh.geometry, pos=g.getAttribute('position'), idx=g.index
+  if (!idx) return
+  const along=3.7/Math.hypot(3.7,3.3), across=3.3/Math.hypot(3.7,3.3)
+  const inside = (i:number) => {
+    const h=pos.getY(i)+mesh.position.y
+    if (h<31.84 || h>34.43) return false
+    const x=pos.getX(i)+mesh.position.x+111.34, z=pos.getZ(i)+mesh.position.z+32.667
+    const a=-x*along-z*across, b=x*across-z*along
+    return a>-.06 && a<5.02 && b>-.24 && b<.06
+  }
+  const keep:number[]=[]
+  for(let i=0;i<idx.count;i+=3) {
+    const a=idx.getX(i),b=idx.getX(i+1),c=idx.getX(i+2)
+    if (!(inside(a)&&inside(b)&&inside(c))) keep.push(a,b,c)
+  }
+  g.setIndex(keep)
+}
+
+function adjustPier(mesh:THREE.Mesh) {
   const attr=mesh.geometry.getAttribute('position')
-  const c=3.7/Math.hypot(3.7,3.3),s=3.3/Math.hypot(3.7,3.3)
   for(let i=0;i<attr.count;i++) {
     const x=attr.getX(i)+mesh.position.x, y=attr.getY(i)+mesh.position.y, z=attr.getZ(i)+mesh.position.z
-    const a=-(x+111.34)*c-(z+32.667)*s, b=(x+111.34)*s-(z+32.667)*c
-    if (a>-.07 && a<.02 && b>-.25 && b<.07 && y>=31.84 && y<34.43) {
-      attr.setXYZ(i,attr.getX(i)-c*1.45,attr.getY(i),attr.getZ(i)-s*1.45)
-    } else if (!cap && y<31.67 && y>26.12) {
+    if (y<31.67 && y>26.12) {
       const {u,v}=stairLocal(x,z)
       if (Math.abs(u+1.962)<.003 && Math.abs(v-4.082)<.003 || Math.abs(u+1.716)<.003 && Math.abs(v-6.77)<.003) {
         const pt=stairPoint(pierEdge(v)-.03,v)
@@ -103,46 +118,15 @@ function adjustCorners(mesh:THREE.Mesh,cap:boolean) {
   mesh.geometry.computeBoundingSphere()
 }
 
-function guide(group:THREE.Group,sign:THREE.Mesh,stone:THREE.Mesh) {
-  const board=new THREE.Group()
-  const len=Math.hypot(3.7,3.3)
-  board.position.set(-111.34,31.95,-32.667)
-  board.rotation.y=Math.atan2(3.3,-3.7)
-  group.add(board)
-  const frame=new THREE.MeshStandardMaterial({color:0x3e423e,metalness:.4,roughness:.55})
-  const trim=new THREE.MeshStandardMaterial({color:0xc1af8b,metalness:.3,roughness:.6})
-  const base=(stone.material as THREE.MeshStandardMaterial).clone();base.vertexColors=false
-  function box(x:number,y:number,z:number,w:number,h:number,d:number,mat:THREE.Material) {
-    const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat)
-    m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;board.add(m)
-  }
-  const center=(len+1.45)/2
-  box(center,.12,.01,len-1.45,.25,.072,base)
-  box(center,1.37,.034,2.94,1.55,.076,frame)
-  box(center,2.155,.063,3.03,.038,.172,trim)
-  box(center,.585,.063,3.01,.038,.14,trim)
-  const ink=(sign.material as THREE.MeshStandardMaterial).clone()
-  ink.vertexColors=false;ink.roughness=.67
-  // The original library atlas contains the bilingual directory and notices.
-  function poster(x:number,w:number,left:number,top:number,right:number,bottom:number) {
-    const g=new THREE.PlaneGeometry(w,1.406)
-    const uv=g.getAttribute('uv')
-    for(let i=0;i<uv.count;i++) uv.setXY(i,(uv.getX(i)?right:left)/370,1-(uv.getY(i)?top:bottom)/370)
-    const panel=new THREE.Mesh(g,ink)
-    panel.position.set(x,1.37,.075);panel.receiveShadow=true;board.add(panel)
-  }
-  poster(center-.602,1.59,1,1,197,169)
-  poster(center+.817,1.16,201,1,367,181)
-}
-
 export function finishLibrary(scene:THREE.Scene) {
   if(scene.getObjectByName(name))return
   const get=(id:number)=>scene.getObjectByName(`PLAZA/zone_c/${id}`) as THREE.Mesh|undefined
-  const shell=get(0),stone=get(24),tile=get(30),sign=scene.getObjectByName('L/p_library/5') as THREE.Mesh|undefined
+  const shell=get(0),stone=get(24),tile=get(30)
   if(!shell||!stone||!tile)return
   const group=new THREE.Group();group.name=name
-  adjustCorners(shell,false);adjustCorners(stone,true)
+  removeDirectory(shell)
+  removeDirectory(stone)
+  adjustPier(shell)
   buildReturn(group,stone,tile)
-  if(sign)guide(group,sign,stone)
   scene.add(group)
 }

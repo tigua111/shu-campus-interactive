@@ -1,3 +1,4 @@
+import { adminFloor } from './adminAccess'
 import { librarySideFloor } from './libraryRoute'
 import { lowerShop, shopLocal } from './shopWalk'
 import { plazaFloor } from './plazaWalk'
@@ -27,6 +28,8 @@ export function inWest(x:number,z:number) {
 }
 export function floorAt(x:number,z:number,feet?:number):number|undefined {
   if (!inWest(x,z)) return undefined
+  const admin = adminFloor(x,z,feet)
+  if (admin !== undefined) return admin ?? undefined
   const side = librarySideFloor(x,z,feet)
   if (side !== undefined) return side
   const plaza = plazaFloor(x,z,feet)

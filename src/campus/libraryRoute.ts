@@ -19,7 +19,17 @@ function flight(f:typeof middle,pos:number) {
   return heightAt(f,Math.floor((pos-f.start)*f.count/(f.end-f.start))+1)
 }
 
+// p_library/2, deck running from the switchback landing to the lift.
+// The 20 cm ground survey stops at the landing, then returns the plaza below.
+// Only a walker already at deck level should select the elevated surface.
+function onLibraryBridge(x:number,z:number) {
+  const dx=x+111.253, dz=z+46.677
+  const along=.475675*dx+.879621*dz, across=.879621*dx-.475675*dz
+  return along>=-3.79 && along<=14.10 && across>=0 && across<=1.76
+}
+
 export function librarySideFloor(x:number,z:number,feet?:number):number|undefined {
+  if (feet!==undefined && feet>36.8 && feet<39.6 && onLibraryBridge(x,z)) return 38.05
   if (x < -112 || x > -95 || z < -36 || z > -21) return undefined
   const {u,v} = stairLocal(x,z)
   // Where the return passes under the upper walkway, keep the original upper
