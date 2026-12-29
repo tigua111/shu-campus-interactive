@@ -18,6 +18,20 @@ function tread(u: number) {
   return 16.97 + datum - Math.floor((u - 3.42) * 9 / 2.98) * (1.28 / 9)
 }
 
+// Endpoints of zone_c/47, and the cut edges of the radial paving, zone_c/41.
+export const brickEnds = [
+  {foot:6.404, rim:8.4, edge:.903, grade:.158/5.412},
+  {foot:24.70, rim:21.905, edge:1.165, grade:-.158/5.411},
+]
+export const brickLevel = (u:number,rim:number,grade:number) => 23.571 + (u-rim)*grade
+function brickFoot(u:number,v:number) {
+  for (const {foot,rim,edge,grade} of brickEnds) {
+    const t=(u-foot)/(rim-foot)
+    if (t>=0 && t<=1 && v>=0 && v<=edge+(.26-edge)*t) return brickLevel(u,rim,grade)
+  }
+  return undefined
+}
+
 // Offset profile of the planter along the public side of the stairs (zone_c/42,43).
 const bed: [number, number][] = [
   [-0.55,2.88],[2.85,3.06],[3.5,3.46],[3.95,3.96],[4.4,4.26],
@@ -37,14 +51,21 @@ function inPlanter(u: number, v: number) {
 
 // undefined: retain original ground. null: wall, rail or planter. Number: top of the walkable surface.
 export function plazaFloor(x: number, z: number, feet?: number): number | null | undefined {
-  if (x < -109 || x > -85 || z < -38 || z > -17 || (feet !== undefined && feet > 28.6)) return undefined
+  if (x < -109 || x > -67 || z < -45 || z > -17 || (feet !== undefined && feet > 28.6)) return undefined
   const {u,v} = plazaLocal(x,z)
+  if (u > 21.8 && u < 31.95 && v >= -.49 && v <= 2.05) {
+    if (v <= .27 || (u > 24.25 && v >= 1.34)) return null
+    if (u >= 24.7 && u <= 31.104) return tread(Math.min(6.399,31.104-u))
+    return brickFoot(u,v)
+  }
   if (u < -8.6 || u > 8.35 || v < -6.95 || v > 6.3) return undefined
   if ((u-terraceLamp.u)**2 + (v-terraceLamp.v)**2 < (radius+terraceLamp.baseRadius)**2) return null
   // The high brick parapet and the stepped coping are wider than a sprint frame including body clearance.
   if (u >= -radius && u < 8.22+radius && v > -0.23-radius && v < 0.01+radius) return null
   if (u >= -0.55-radius && u < 6.60+radius && v >= 1.56-radius && v <= 1.86+radius) return null
   if (u >= 0 && u < 6.4 && v >= 0 && v < 1.56) return tread(u)
+  const patch = brickFoot(u,v)
+  if (patch !== undefined) return patch
   if (inPlanter(u,v)) return null
   // Return wall under the Student Affairs canopy and its continuation across the terrace.
   if (v >= 1.56-radius && v < 5.2 && u >= -1.15 && u < -0.13) return null

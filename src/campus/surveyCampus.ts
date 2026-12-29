@@ -1,3 +1,5 @@
+import { finishLibrary } from './libraryLanding'
+import { finishBrickFoot } from './brickFoot'
 import { finishShops } from './shopInterior'
 import { builtRails } from './builtRails'
 import { surveyRails } from './surveyRails'
@@ -162,6 +164,8 @@ export async function installSurvey(world: CampusWorld) {
   if (status.west) {
     finishShops(world.scene)
     finishPaving(world.scene)
+    finishBrickFoot(world.scene)
+    finishLibrary(world.scene)
     installAffairsDoor(world.scene)
     moveStairLamp(world.scene)
   }
