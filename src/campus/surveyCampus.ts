@@ -1,4 +1,5 @@
 import { restoreColumns } from './mobileGeometry'
+import { shewoColors } from './shewoColors'
 import { audRails, fitAudWay } from './audWay'
 import { finishWestForest } from './westForest'
 import { finishLibrary } from './libraryLanding'
@@ -82,7 +83,11 @@ async function load(name: Key | 'audway', mobile = false) {
       if (piece.n) g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(buffer,off+piece.n[0],piece.n[1]),3,true))
       else g.computeVertexNormals()
       if (piece.u) g.setAttribute('uv',new THREE.BufferAttribute(floats(piece.u),2))
-      if (piece.c) g.setAttribute('color',new THREE.BufferAttribute(bytes(piece.c),piece.c[1]/count,true))
+      if (piece.c) {
+        const colors = new THREE.BufferAttribute(bytes(piece.c),piece.c[1]/count,true)
+        const facade = name === 'court' && piece.b === 'SE' && !piece.inst && !piece.m.tex && !piece.m.transparent
+        g.setAttribute('color', facade ? shewoColors(`${piece.k}/${piece.j}`, colors, g.getAttribute('normal')) : colors)
+      }
       const m = piece.m
       const id = JSON.stringify([m,!!piece.c,!!piece.u])
       let material = materials.get(id)
