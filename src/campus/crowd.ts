@@ -1,3 +1,4 @@
+import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
 import { frameLocal, GATE_UF } from './data'
 import { pathAt } from './geometry'
@@ -31,7 +32,7 @@ class CrowdRenderer {
   readonly group = new THREE.Group()
   private readonly shapes = new Map<THREE.BufferGeometry, THREE.InstancedMesh>()
   private readonly actors = new Map<number, ReturnType<typeof makeCrowdActor>>()
-  private readonly material = new THREE.MeshLambertMaterial({ flatShading: true })
+  private readonly material = wardrobeMaterials()
   private readonly shadow: THREE.InstancedMesh
   private readonly matrix = new THREE.Matrix4()
   constructor(private readonly limit: number) {
@@ -52,7 +53,7 @@ class CrowdRenderer {
     if (!(o instanceof THREE.Mesh)) return
     let mesh = this.shapes.get(o.geometry)
     if (!mesh) {
-      mesh = new THREE.InstancedMesh(o.geometry, this.material, this.limit * 4)
+      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), this.limit * 4)
       mesh.frustumCulled = false
       mesh.count = 0
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -77,7 +78,7 @@ class CrowdRenderer {
         z = lerp(w.prevZ, w.pos.z, f),
         y = lerp(w.prevY, w.y, f)
       const lift = pavementLift(w)
-      actor.root.position.set(x, y + lift + 0.056, z)
+      actor.root.position.set(x, y + lift + 0.056 * actor.root.scale.y, z)
       actor.root.rotation.y = lerp(w.prevYaw, w.yaw, f)
       actor.animate(w.pose, time, w.speed, lerp(w.prevDistance, w.distance, f), w.gaze, dt)
       actor.root.updateMatrixWorld(true)
@@ -146,7 +147,14 @@ export class CampusCrowd {
     })
   }
   private greet() {
-    if (!this.available || this.blocked() || this.story.blocking || this.story.equipped || this.explorer.mode !== 'walk' || !this.focus)
+    if (
+      !this.available ||
+      this.blocked() ||
+      this.story.blocking ||
+      this.story.equipped ||
+      this.explorer.mode !== 'walk' ||
+      !this.focus
+    )
       return false
     if (!this.sim.greet(this.focus, this.viewer)) return false
     this.talking = this.focus

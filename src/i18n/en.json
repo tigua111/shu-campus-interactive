@@ -300,10 +300,16 @@
   "不好意思，讓一下喔！": "Excuse me, could I get by?",
   "欸，嚇我一跳！": "Whoa, you startled me!",
   "靠近並面向路人，按 E 或點「打招呼」；路人會聊天、閱讀、運動與拍攝。": "Approach a passerby and face them, then press E or select “Say Hello”; people chat, read, exercise, and film.",
-  "同學": "Student",
+  "大學生": "University Student",
+  "大學生・慢跑": "University Student · Jogging",
+  "大學生・攝影社": "University Student · Film Club",
   "老師": "Teacher",
-  "跑者": "Runner",
-  "攝影社同學": "Film Club Student",
   "你覺得這段走起來安靜嗎？": "Do you think it is quiet along here?",
-  "你也覺得這邊風滿大的嗎？": "Do you think it is pretty windy here too?"
+  "你也覺得這邊風滿大的嗎？": "Do you think it is pretty windy here too?",
+  "上次的報告有找到資料嗎？": "Did you find sources for your report?",
+  "有，老師，我昨天去圖書館借到書了。": "Yes, I got the book from the library yesterday.",
+  "老師，下課後可以問您一個問題嗎？": "Professor, could I ask you a question after class?",
+  "可以，我會在教室多留十分鐘。": "Of course. I’ll stay in the classroom for ten minutes.",
+  "下午的系務會議還是在原教室嗎？": "Is the department meeting in the usual room this afternoon?",
+  "對，我上完這堂課就過去。": "Yes, I’ll head over after class."
 }

@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 
 export type CampusZone = 'gate' | 'tunnel' | 'admin' | 'square' | 'library' | 'hall' | 'field' | 'media'
+export type CampusIdentity = 'student' | 'teacher'
 type CampusRole = 'student' | 'teacher' | 'runner' | 'filmer'
 type ChatLine = readonly [string, string]
 
@@ -46,8 +47,18 @@ const ROLE_REPLIES: Record<CampusRole, readonly string[]> = {
     t('嗨，我剛好要找同學，一起走嗎？'),
     t('你好，今天課好多，先喘口氣。'),
   ],
-  teacher: [t('早安，我剛忙完一堂課。'), t('你好，我正要去處理一點事情。'), t('午安，今天還順利嗎？'), t('你好，先慢慢走，別急著趕路。')],
-  runner: [t('嗨，我先慢跑一下，很快就好。'), t('你好，我在熱身，等等再聊。'), t('借過喔，我從旁邊繞一下。'), t('嗨，我跑完這圈就休息。')],
+  teacher: [
+    t('早安，我剛忙完一堂課。'),
+    t('你好，我正要去處理一點事情。'),
+    t('午安，今天還順利嗎？'),
+    t('你好，先慢慢走，別急著趕路。'),
+  ],
+  runner: [
+    t('嗨，我先慢跑一下，很快就好。'),
+    t('你好，我在熱身，等等再聊。'),
+    t('借過喔，我從旁邊繞一下。'),
+    t('嗨，我跑完這圈就休息。'),
+  ],
   filmer: [
     t('嗨，我先補幾個畫面，很快就好。'),
     t('你好，我在找角度，不會擋路。'),
@@ -73,15 +84,28 @@ const CAMPUS_TEXT = {
   sorry: t('不好意思，讓一下喔！'),
   startled: t('欸，嚇我一跳！'),
   hint: t('靠近並面向路人，按 E 或點「打招呼」；路人會聊天、閱讀、運動與拍攝。'),
-  roleStudent: t('同學'),
+  roleStudent: t('大學生'),
   roleTeacher: t('老師'),
-  roleRunner: t('跑者'),
-  roleFilmer: t('攝影社同學'),
+  roleRunner: t('大學生・慢跑'),
+  roleFilmer: t('大學生・攝影社'),
 } as const
 
-export function campusChat(zone: CampusZone, variant: number): readonly [string, string] {
-  const lines = CHAT_LINES[zone]
-  return lines[Math.trunc(variant) % lines.length]!
+// 雙方身分決定問句和答句，避免把學生的課表或社團台詞分給老師。
+const facultyTalk: Record<'teacher' | 'asks' | 'answers', ChatLine> = {
+  teacher: [t('下午的系務會議還是在原教室嗎？'), t('對，我上完這堂課就過去。')],
+  asks: [t('上次的報告有找到資料嗎？'), t('有，老師，我昨天去圖書館借到書了。')],
+  answers: [t('老師，下課後可以問您一個問題嗎？'), t('可以，我會在教室多留十分鐘。')],
+}
+
+export function campusChat(
+  zone: CampusZone,
+  variant: number,
+  firstIdentity: CampusIdentity = 'student',
+  secondIdentity: CampusIdentity = 'student',
+): readonly [string, string] {
+  if (firstIdentity === 'teacher') return secondIdentity === 'teacher' ? facultyTalk.teacher : facultyTalk.asks
+  if (secondIdentity === 'teacher') return facultyTalk.answers
+  return CHAT_LINES[zone][Math.trunc(variant) % CHAT_LINES[zone].length]!
 }
 
 export function campusReply(role: CampusRole, zone: CampusZone, variant: number): string {

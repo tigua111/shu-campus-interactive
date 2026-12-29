@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CrowdSim, STEP } from '../src/campus/crowdSim'
 import { dist, route, stops, trackPath, deltaAngle, type Stop } from '../src/campus/crowdNav'
 import { makeCrowdActor, type CampusPose } from '../src/campus/crowdActor'
-import { campusText } from '../src/campus/crowdLines'
+import { campusChat, campusReply, campusText } from '../src/campus/crowdLines'
 import { TRACK } from '../src/campus/data'
 
 const viewer = { x: -241.3, z: 94.7, y: 12.5, yaw: 2.3 }
@@ -18,7 +18,7 @@ describe('校園行人', () => {
       path.forEach((p, i) => expect(dist(p, i ? path[i - 1] : stops[start])).toBeLessThan(17))
     }
   })
-  it('跑者位於紅色跑道五條不同跑線', () => {
+  it('運動活動代號仍位於紅色跑道五條不同跑線', () => {
     const c = Math.cos(TRACK.rot),
       s = Math.sin(TRACK.rot)
     for (let i = 0; i < 5; i++)
@@ -30,7 +30,17 @@ describe('校園行人', () => {
       }
     expect(Math.abs(deltaAngle(2 * Math.PI - 0.01))).toBeCloseTo(0.01)
   })
-  it('同學輪流交談後結伴出發，遇到玩家招呼會暫停回應', () => {
+  it('活動代號與大學生／老師身分分離，老師聊天不自稱同學', () => {
+    const sim = new CrowdSim([], 317)
+    expect(sim.people.every((w) => w.identity === 'student' || w.identity === 'teacher')).toBe(true)
+    expect(sim.people.filter((w) => w.role === 'teacher').every((w) => w.identity === 'teacher')).toBe(true)
+    expect(sim.people.filter((w) => w.role === 'runner' || w.role === 'filmer').every((w) => w.identity === 'student')).toBe(true)
+    expect(campusReply('teacher', 'gate', 2)).not.toContain('同學')
+    const [teacherLine, studentLine] = campusChat('gate', 0, 'teacher', 'student')
+    expect(teacherLine).not.toContain('同學')
+    expect(studentLine).toBeTruthy()
+  })
+  it('大學生輪流交談後結伴出發，遇到玩家招呼會暫停回應', () => {
     const sim = new CrowdSim([], 317)
     const [a, b] = sim.people
     sim.tick(viewer)

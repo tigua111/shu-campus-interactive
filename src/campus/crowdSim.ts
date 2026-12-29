@@ -1,7 +1,7 @@
 import { TRACK, groundHeight, walkHeight, type Vec2 } from './data'
 import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
-import { campusChat, campusReply, campusText } from './crowdLines'
+import { campusChat, campusReply, campusText, type CampusIdentity } from './crowdLines'
 import { bearing, deltaAngle, dist, Pavement, route, stops, trackPath, zone, type Stop } from './crowdNav'
 
 // 每列是一群人的日常目的地，不是要依序播放的一段動畫。起始地、腳程、停留與交談各自不同。
@@ -30,6 +30,7 @@ const groups: [number, Stop[], CampusRole?][] = [
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 const turn = (a: number, b: number, step: number) => a + clamp(deltaAngle(b - a), -step, step)
 const trackY = groundHeight(TRACK.x, TRACK.z) + 0.16
+const identityForRole = (role: CampusRole): CampusIdentity => (role === 'teacher' ? 'teacher' : 'student')
 export interface Witness extends Vec2 {
   y: number
   yaw: number
@@ -42,6 +43,7 @@ interface Chat {
 }
 export class Walker {
   readonly pos: Vec2
+  readonly identity: CampusIdentity
   y: number
   yaw = 0
   gaze = 0
@@ -77,6 +79,7 @@ export class Walker {
     readonly pace: number,
     p: Vec2,
   ) {
+    this.identity = identityForRole(role)
     this.pos = { ...p }
     this.prevX = p.x
     this.prevZ = p.z
@@ -207,7 +210,7 @@ export class CrowdSim {
     w.gaze = this.random() * 0.8 - 0.4
   }
   private startChat(a: Walker, b: Walker) {
-    const chat = { first: a, second: b, start: this.time, lines: campusChat(zone(a.pos), this.chats++) }
+    const chat = { first: a, second: b, start: this.time, lines: campusChat(zone(a.pos), this.chats++, a.identity, b.identity) }
     a.chat = b.chat = chat
     a.freeAt = b.freeAt = this.time + 17 + this.random() * 17
   }
