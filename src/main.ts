@@ -16,7 +16,7 @@ import { StoryUI } from './ui/storyUi'
 import { Story } from './campus/story'
 import { CampusCrowd } from './campus/crowd'
 import { MobileShell } from './ui/mobile'
-import { FramePacer, loadSettings, presetCapped, presetRatio, saveSettings, videoVariant, type TourPlay } from './campus/renderSettings'
+import { FramePacer, loadSettings, presetCapped, presetRatio, saveSettings, type TourPlay } from './campus/renderSettings'
 import { setDepthJitter } from './campus/depthSplit'
 import { FilmGrade } from './campus/filmGrade'
 import { installDaylight } from './campus/daylight'
@@ -35,9 +35,11 @@ async function boot(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ canvas, logarithmicDepthBuffer: true, antialias: false, powerPreference: 'high-performance' })
   // 畫面設定（畫質、幀率、導覽配樂）：存在 localStorage，齒輪設定面板可改
   const settings = loadSettings(undefined, coarse)
-  // 自動導覽播放方式：網址加 ?tour=live／?tour=video 可暫時覆寫設定（不存檔；在設定面板改選後失效）
+  // 導覽固定使用即時 3D；舊版 localStorage 仍可能保存 video，但不再讓它進入影片路徑。
+  settings.tour = 'live'
+  // 相容舊網址參數：只有 live 有效，?tour=video 不會切回預錄影片。
   const tourParam = new URLSearchParams(window.location.search).get('tour')
-  let tourOverride: TourPlay | null = tourParam === 'live' || tourParam === 'video' ? tourParam : null
+  let tourOverride: TourPlay | null = tourParam === 'live' ? 'live' : null
   const gl = renderer.getContext()
   const vpDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array
   /** 繪圖緩衝長邊上限（4K 設定在小視窗會超取樣，不能超過顯示卡能力） */
@@ -46,8 +48,16 @@ async function boot(): Promise<void> {
   const ratioCeiling = () => Math.min(window.devicePixelRatio || 1, coarse ? Math.min(1.2, Math.sqrt(510000 / Math.max(1, innerWidth * innerHeight))) : 2)
   let maxRatio = ratioCeiling()
   let autoPr = coarse ? Math.min(1, maxRatio) : maxRatio
+  /** 手機即時導覽的獨立解析度：高 DPR 裝置以繪圖緩衝長邊約 1600 px 起步。 */
+  const mobileTourCeiling = () => {
+    const long = Math.max(1, innerWidth, innerHeight)
+    const dpr = Math.max(1, window.devicePixelRatio || 1)
+    return Math.min(2, dpr, 1600 / long, maxDim / long)
+  }
+  let tourAutoPr = coarse ? mobileTourCeiling() : autoPr
+  let tourResolution = false
   /** 目前設定要用的像素比：固定畫質依視窗大小換算，自動則用自適應值 */
-  const wantedRatio = () => presetRatio(settings.quality, window.innerWidth, window.innerHeight, maxDim) ?? autoPr
+  const wantedRatio = () => presetRatio(settings.quality, window.innerWidth, window.innerHeight, maxDim) ?? (tourResolution ? tourAutoPr : autoPr)
   let pixelRatio = wantedRatio()
   renderer.setPixelRatio(pixelRatio)
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -79,7 +89,7 @@ async function boot(): Promise<void> {
   }
   applyShadowSize()
   // 貼圖各向異性過濾調到顯示卡上限（桌機 16、手機 8）：斜看地磚、牆面與招牌時較清楚
-  const aniso = Math.min(coarse ? 2 : 16, renderer.capabilities.getMaxAnisotropy())
+  const aniso = Math.min(coarse ? 8 : 16, renderer.capabilities.getMaxAnisotropy())
   world.scene.traverse(o => {
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined
     if (!m) return
@@ -116,6 +126,15 @@ async function boot(): Promise<void> {
       // 一般介面會隱藏：從模式列打開的設定面板先關掉（導覽右上另有齒輪）
       panel?.close(false)
       cinema?.start()
+      if (cinema?.active) {
+        tourResolution = coarse && cinema.source === 'live'
+        if (tourResolution) {
+          tourAutoPr = mobileTourCeiling()
+          slowFor = fastFor = 0
+          avgFrame = 1 / 40
+        }
+        resize()
+      }
       // 讓舊故事收起手持道具、提示和音效，再交給電影鏡頭。
       if (cinema?.active) story?.update(0)
       return
@@ -165,8 +184,6 @@ async function boot(): Promise<void> {
   })
   ui = u
   u.setMode('walk')
-  // 瀏覽器開啟「節省數據」（Chrome Lite 模式等）：播放 720p，且不預先下載導覽影片
-  const saveData = () => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
   const pipeline = new FilmGrade(renderer, world.scene, explorer.camera, coarse, reduced)
   cinema = new CinemaTour({
     pipeline,
@@ -175,25 +192,22 @@ async function boot(): Promise<void> {
     host: document.body,
     reduced,
     music: settings.music,
-    preferVideo: () => (tourOverride ?? settings.tour) === 'video',
-    videoVariant: () => {
-      const screenLong = Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1)
-      return videoVariant(settings.quality, coarse, screenLong, saveData())
-    },
-    saveData: () => coarse || saveData(),
-    preloadState: () => {
-      statusAt = 0
-    },
+    // 保留 CinemaTour 的相容選項，但永遠不選取預錄影片，也不觸發影片下載。
+    preferVideo: () => false,
+    videoVariant: () => 'sd',
     settings: anchor => panel?.toggle(anchor),
     musicState: (on, ok) => panel?.setMusic(on, ok),
     sourceState: () => {
       statusAt = 0
     },
     exited: (to: CineExit) => {
+      tourResolution = false
+      slowFor = fastFor = 0
       panel?.close(false)
       if (to === 'reset') explorer.resetToStart()
       else if (to !== 'back' && explorer.mode !== to) explorer.setMode(to)
       u.setMode(explorer.mode)
+      resize()
       labelTick = 2
     },
   })
@@ -206,8 +220,6 @@ async function boot(): Promise<void> {
       applyShadowSize()
       resize()
       statusAt = 0
-      // 畫質改變可能換成另一個影片版本（1080p／720p）
-      cine.preloadVideo()
     },
     music: on => {
       settings.music = on
@@ -216,12 +228,12 @@ async function boot(): Promise<void> {
     },
     tour: t => {
       tourOverride = null
+      // 保留舊設定面板的 API，但即使它傳入 video 也只保存並套用 live。
+      if (t !== 'live') t = 'live'
       settings.tour = t
       saveSettings(settings)
       // 導覽中切換：從目前這一秒接續
       cine.setSource(t)
-      // 沒在導覽時：改成「影片」就開始預先下載，改成「即時 3D」就停止
-      cine.preloadVideo()
       statusAt = 0
     },
     lang: switchLang,
@@ -288,6 +300,7 @@ async function boot(): Promise<void> {
     // 固定畫質依視窗大小換算像素比（旋轉手機、改視窗大小都重算）
     maxRatio = ratioCeiling()
     autoPr = Math.min(autoPr, maxRatio)
+    if (tourResolution) tourAutoPr = Math.min(tourAutoPr, mobileTourCeiling())
     const r = wantedRatio()
     if (r !== pixelRatio) {
       pixelRatio = r
@@ -298,7 +311,8 @@ async function boot(): Promise<void> {
     explorer.camera.aspect = w / h
     explorer.camera.updateProjectionMatrix()
     cine.resize(w, h, pixelRatio)
-    pipeline.resize(settings.quality === '720' || (settings.quality === 'auto' && (coarse || r <= 0.75)))
+    // 手機沒有 HDR 後製；桌機 auto 保持完整 HDR/PBR，不因像素比暫時偏低而進入模糊的 lite 模式。
+    pipeline.resize(settings.quality === '720' || (coarse && settings.quality === 'auto' && r <= 0.75))
   }
   resize()
   window.addEventListener('resize', resize)
@@ -320,13 +334,13 @@ async function boot(): Promise<void> {
   }
   document.addEventListener('visibilitychange', () => pipeline.reset())
 
-  // 桌機與手機自適應解析度（只在「自動」畫質）：持續掉幀就每次降 0.25 倍（最低 0.75），順暢一陣子再回升。
+  // 桌機與手機自適應解析度（只在「自動」畫質）。手機即時導覽另用較高起始值，並保護清晰度下限。
   // 門檻跟著幀率上限：選 30 FPS 時 33 ms 一幀是正常的，不算掉幀
   let avgFrame = 1 / 60
   let slowFor = 0
   let fastFor = 0
   const adaptResolution = (raw: number) => {
-    if (settings.quality !== 'auto' || document.hidden || (cine.active && cine.source === 'video') || raw > 0.5) return
+    if (settings.quality !== 'auto' || document.hidden || raw > 0.5) return
     const interval = 1 / settings.fps
     avgFrame += (raw - avgFrame) * 0.05
     if (avgFrame > Math.max(1 / 28, interval * 1.6)) {
@@ -336,12 +350,16 @@ async function boot(): Promise<void> {
       fastFor += raw
       slowFor = 0
     } else slowFor = fastFor = 0
-    let next = autoPr
-    const floorRatio = coarse ? Math.min(0.7, maxRatio * 0.8) : 0.75
-    if (slowFor > (coarse ? 0.9 : 2) && autoPr > floorRatio) next = Math.max(floorRatio, autoPr - (coarse ? 0.15 : 0.25))
-    else if (fastFor > 6 && autoPr < maxRatio) next = Math.min(maxRatio, autoPr + 0.25)
-    if (next !== autoPr) {
-      autoPr = next
+    const inTour = tourResolution && coarse
+    const current = inTour ? tourAutoPr : autoPr
+    const ceiling = inTour ? mobileTourCeiling() : maxRatio
+    const floorRatio = inTour ? Math.min(ceiling, 1.15) : coarse ? Math.min(0.7, maxRatio * 0.8) : 0.75
+    let next = current
+    if (slowFor > (inTour ? 1 : coarse ? 0.9 : 2) && current > floorRatio) next = Math.max(floorRatio, current - (inTour ? 0.15 : coarse ? 0.15 : 0.25))
+    else if (fastFor > 6 && current < ceiling) next = Math.min(ceiling, current + 0.25)
+    if (next !== current) {
+      if (inTour) tourAutoPr = next
+      else autoPr = next
       resize()
       slowFor = fastFor = 0
       avgFrame = 1 / 40
@@ -394,8 +412,6 @@ async function boot(): Promise<void> {
       story?.update(dt)
     }
     crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active, paused())
-    // 導覽以影片播放時 3D 完全不更新、不繪製（舊電腦只剩影片解碼）
-    if (cine.active && cine.source === 'video') return
     if (mobileCull) {
       const walking = explorer.mode === 'walk' && !cine.active
       const cam = explorer.camera
@@ -469,22 +485,11 @@ async function boot(): Promise<void> {
     const hz = pacer.hz
     const bw = renderer.domElement.width
     const bh = renderer.domElement.height
-    if (cine.active && cine.source === 'video') {
-      const vs = cine.videoSize
-      const how = cine.videoLocal ? t('・已預先下載') : ''
-      setp.setStatus(vs.w ? t('導覽影片 {w}×{h}・24 FPS', { w: vs.w, h: vs.h }) + how : t('導覽影片載入中…'), t('播放預錄影片：3D 暫停繪製，舊電腦也流暢。畫質與幀率設定用於步行、俯瞰與「即時 3D」導覽。'))
-      return
-    }
     const text = t('目前 {w}×{h}・{fps} FPS', { w: bw, h: bh, fps: Math.round(measuredFps) }) + (hz ? t('・螢幕 {hz} Hz', { hz }) : '')
-    const hiQ = settings.quality === '1440' || settings.quality === '2160'
     let note = ''
-    const pre = cine.preload
-    if (cine.active && cine.fellBack) note = t('導覽影片無法播放，已改為即時 3D。')
-    else if (!cine.active && pre.state === 'loading') note = t('導覽影片預先下載中 {pct}%（{mb} MB），下載完按「自動導覽」即可立即播放。', { pct: Math.floor(pre.progress * 100), mb: (pre.total / 1048576).toFixed(0) })
-    else if (!cine.active && pre.state === 'done') note = t('導覽影片已下載完成，按「自動導覽」即可立即播放。')
-    else if (hz && settings.fps > hz + 3) note = t('螢幕更新率約 {hz} Hz，畫面最多只能顯示 {hz} FPS。', { hz })
+    if (hz && settings.fps > hz + 3) note = t('螢幕更新率約 {hz} Hz，畫面最多只能顯示 {hz} FPS。', { hz })
     else if (presetCapped(settings.quality, window.innerWidth, window.innerHeight, maxDim)) note = t('已達顯示卡上限（最長邊 {px} px）。', { px: maxDim })
-    else if (coarse && hiQ) note = t('手機使用 2K／4K 較耗電、發熱，卡頓時請調低畫質或幀率。')
+    else if (coarse && (settings.quality === '1440' || settings.quality === '2160')) note = t('手機使用 2K／4K 較耗電、發熱，卡頓時請調低畫質或幀率。')
     else if (settings.quality === 'auto') note = coarse || autoPr < maxRatio ? t('自動：依螢幕解析度，掉幀時自動降低。') : t('自動：依螢幕原生解析度。')
     setp.setStatus(text, note)
   }
@@ -526,8 +531,6 @@ async function boot(): Promise<void> {
   }
   document.getElementById('boot-screen')?.remove()
   document.body.classList.add('is-ready')
-  // 場景載入完成：稍等第一批畫面（著色器編譯）畫完，就在背景預先下載導覽影片
-  window.setTimeout(() => cine.preloadVideo(), 1500)
 }
 
 void boot().catch((err: unknown) => {

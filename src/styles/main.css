@@ -1655,18 +1655,19 @@ body.is-cine #labels {
   opacity: 0;
   transform: translateY(10px);
   transition: opacity 0.9s ease, transform 1.3s cubic-bezier(0.2, 0.7, 0.2, 1);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 26px rgba(0, 0, 0, 0.4);
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 95%), 0 0 10px rgb(0 0 0 / 60%);
   isolation: isolate;
 }
 .cine-cap::before {
   content: '';
   position: absolute;
   z-index: -1;
-  left: -18%;
-  right: -24%;
-  top: -45%;
-  bottom: -40%;
-  background: radial-gradient(closest-side, rgba(10, 10, 12, 0.42), rgba(10, 10, 12, 0) 100%);
+  left: calc(-8vw - 24px - var(--safe-l));
+  right: -28%;
+  top: -80%;
+  bottom: calc(-1 * var(--cine-bar) - 55px);
+  background: radial-gradient(ellipse 85% 66% at 33% 62%, rgb(9 10 14 / 72%) 0%, rgb(9 10 14 / 48%) 48%, transparent 81%);
   pointer-events: none;
 }
 .cine.cap-on .cine-cap {
@@ -1702,7 +1703,7 @@ body.is-cine #labels {
   font-size: clamp(13px, 1.15vw, 16px);
   line-height: 1.8;
   letter-spacing: 0.06em;
-  color: rgba(243, 238, 230, 0.88);
+  color: #fffaf4;
 }
 @media (max-width: 720px), (max-height: 500px) {
   .cine-note {
@@ -1733,7 +1734,7 @@ body.is-cine #labels {
     height: 32px;
   }
   .cine-cap-text {
-    font-size: 12px;
+    font-size: 13px;
   }
   .cine-cap {
     bottom: calc(var(--cine-bar) + 12px);

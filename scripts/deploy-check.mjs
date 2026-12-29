@@ -81,27 +81,6 @@ try {
   const ver = await fetch(new URL('./version.json', base)).then(r => (r.ok ? r.json() : null)).catch(() => null)
   if (ver) report('OK', '版本', `${ver.name} ${ver.version}（原始碼 ${ver.commit}，建置 ${ver.builtAt}）`)
 
-  // 自動導覽影片：要能邊下載邊播、可跳轉 → 伺服器須回 video/mp4 並支援 Range（HTTP 206）
-  for (const name of ['tour-1080.mp4', 'tour-720.mp4']) {
-    const ref = `./tour/${name}`
-    const url = new URL(ref, base)
-    const res = await fetch(url, { headers: { Range: 'bytes=0-1023' } }).catch(() => null)
-    if (!res) {
-      report('WARN', ref, '無法連線（自動導覽會改用即時 3D 播放）')
-      continue
-    }
-    await res.arrayBuffer().catch(() => {})
-    const type = res.headers.get('content-type') || ''
-    if (res.status === 404) report('WARN', ref, '找不到檔案（自動導覽會改用即時 3D 播放；請確認 tour/ 資料夾有一併上傳）')
-    else if (res.status === 206) {
-      const total = (res.headers.get('content-range') || '').split('/')[1]
-      const size = total && total !== '*' ? `${(Number(total) / 1024 / 1024).toFixed(1)} MB` : '大小未知'
-      if (!type.includes('video/mp4')) report('WARN', ref, `MIME 類型為「${type || '未設定'}」，應為 video/mp4（部分瀏覽器會無法播放）`)
-      else report('OK', ref, `${type}；支援分段下載（Range）；${size}`)
-    } else if (res.status === 200) report('WARN', ref, `${type}；伺服器不支援分段下載（Range），影片要整個下載完才能跳轉，iPhone 可能無法播放`)
-    else report('WARN', ref, `HTTP ${res.status}`)
-  }
-
   if (base.pathname !== '/') {
     const noSlash = new URL(base)
     noSlash.pathname = base.pathname.replace(/\/$/, '')

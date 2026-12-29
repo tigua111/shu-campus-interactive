@@ -13,9 +13,9 @@ const lane = (start: number, end: number, side: number) => {
 }
 const shop = (a: number, b: number, offset: number) => ({ from: shopPoint(a,offset), to: shopPoint(b,offset), level:26 })
 export const scenes: [number,number,Path[]][] = [
-  [32,38,[lane(-9,-1,1.16),lane(-9.6,-1.6,0.24),lane(5,-3,-1.18),lane(12,19,.45)]],
-  [38,43,[lane(15,21.2,-1.06),lane(15.4,21.6,-.23),lane(21.4,14.7,1.19),lane(29,22.1,.74),lane(39,45.3,-.83)]],
-  [43,47,[lane(42.7,37.5,1.16),lane(43,37.9,.28),lane(38.7,44,-1.16),lane(48,53.4,-.54),lane(58.4,53,1.06)]],
+  // Keep the same walkers and stride phase across the cut from the gate into the tunnel.
+  [31.5,47,[lane(-7.5,12.1,1.42),lane(-8.1,11.5,.72),lane(4.8,-14.2,-1.15),lane(9,28.2,1.12),
+    lane(36.9,16.5,-1.16),lane(26.3,46.2,1.18),lane(64.4,44.8,-1.15),lane(46.7,66.5,.98)]],
   [54,59.5,[shop(-3.3,3.85,6.6),shop(-3.65,3.5,7.45),shop(6.45,-.85,8.96),shop(8.2,15.16,7.57)]],
   [80,84.5,[path(-86.3,-23.9,-81,-27.1,23.4),path(-85.95,-23.14,-80.65,-26.34,23.4)]],
   [105,111,[path(80,-10.8,87.3,-10.8),path(79.7,-9.85,87,-9.85),path(90,-6,82.1,-6),path(84.3,-3.6,91.85,-3.6)]],
@@ -24,7 +24,7 @@ export const scenes: [number,number,Path[]][] = [
 ]
 
 export class TourCast {
-  private readonly cast = Array.from({ length: 6 }, (_, i) => new Walker(112+i,'student',[],1.3,{x:0,z:0}))
+  private readonly cast = Array.from({ length: Math.max(...scenes.map(([, , paths]) => paths.length)) }, (_, i) => new Walker(112+i,'student',[],1.3,{x:0,z:0}))
   sample(t: number) {
     const scene = scenes.find(([a,b]) => a <= t && t < b)
     if (!scene) return []

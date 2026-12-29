@@ -1,21 +1,21 @@
 {
-  "version": "1ab8f36b9c1e",
-  "timeline": "a14555f8",
+  "version": "",
+  "timeline": "",
   "duration": 169.5,
   "fps": 24,
-  "recordedFrom": "123dc00",
+  "recordedFrom": "",
   "files": {
     "hd": {
       "file": "tour/tour-1080.mp4",
       "width": 1920,
       "height": 1080,
-      "bytes": 61914582
+      "bytes": 0
     },
     "sd": {
       "file": "tour/tour-720.mp4",
       "width": 1280,
       "height": 720,
-      "bytes": 18853653
+      "bytes": 0
     }
   }
 }

@@ -5,7 +5,15 @@ import { ActorMotion } from './actorMotion'
 import { FrameHistory, jitterCycle, workingScale } from './frameHistory'
 import { vertex, gather, diffuseGlow, resolve, finish } from './lensShaders'
 
-const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })
+const target = () =>
+  new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    depthBuffer: false,
+    // Explicit linear sampling keeps history/glow from adding avoidable blockiness
+    // when the mobile tour changes its independent render resolution.
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  })
 
 /** All interactive cameras draw one continuous logarithmic depth range. Unlike
  * the split compatibility pass this preserves distant depth for reprojection.
@@ -14,6 +22,8 @@ export class FilmGrade {
   private color = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
     depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
   })
   private previous = target()
   private current = target()

@@ -80,10 +80,10 @@ export interface CinemaTourOptions {
  * → 片尾淡黑後自動退出；左上「退出導覽」或 Esc 可隨時退出，回到原本的操作模式與位置。
  *
  * 播放方式：
- * - video（預設）：播放預錄好的同一段導覽影片（含調色與配樂）。導覽期間 3D 完全不繪製，只剩影片硬體解碼，
+ * - video（僅適用於另有實機錄影的版本）：播放預錄好的同一段導覽影片（含調色與配樂）。導覽期間 3D 完全不繪製，只剩影片硬體解碼，
  *   舊電腦、手機也流暢。片頭尾字卡、黑邊、按鈕與進度線仍由網頁依影片時間疊上。影片無法載入或播放時，
  *   自動改為即時 3D，從同一秒接續。
- * - live：即時繪製 3D（畫質、幀率依設定面板）。
+ * - live（預設）：即時繪製 3D（畫質、幀率依設定面板）。
  */
 export class CinemaTour {
   phase: Phase = 'idle'
@@ -325,8 +325,8 @@ export class CinemaTour {
     this.overlay.setVeil(veil)
     this.overlay.setTitle(p.titleOn && this.phase === 'play')
     this.overlay.setEnd(p.endOn && this.phase === 'play')
-    // 不疊加地點字幕與人物對話；僅保留片頭、片尾與操作按鈕。
-    this.overlay.setCaption(null, false)
+    // 地點圖說跟隨鏡頭，NPC 的互動對話仍只在步行模式出現。
+    this.overlay.setCaption(p.shot?.cap, p.capOn && this.phase === 'play' && !this.scout)
     this.overlay.setProgress(this.t / CINE_TOTAL)
     this.overlay.setLoading(!!video && this.phase === 'play' && this.waitT > LOADING_AFTER)
     if (this.phase === 'play' && this.t >= CINE_TOTAL) {
@@ -364,9 +364,6 @@ export class CinemaTour {
       cam.lookAt(p.look)
       if (p.roll) cam.rotateZ(p.roll)
       this.setFov(p.fov)
-      cam.updateProjectionMatrix()
-      cam.projectionMatrix.elements[8] += p.shift
-      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
     }
     const sc = this.scout
     if (sc) this.o.world.setShadowFocus(sc.look[0], sc.look[2], sc.pos[1] - sc.look[1] > 30)

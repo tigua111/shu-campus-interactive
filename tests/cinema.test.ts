@@ -20,7 +20,7 @@ describe('電影導覽時間軸', () => {
     expect(SHOTS[SHOTS.length - 1].t1).toBe(CINE_TOTAL)
     expect(Math.abs(CINE_TOTAL - 169.48)).toBeLessThan(0.3)
   })
-  it('商店街四鏡、圖書館從立面走到入口，不再安排廣電大樓或地點字幕', () => {
+  it('商店街四鏡、圖書館從立面走到入口，移除廣電、恢復地點圖說', () => {
     expect(SHOTS.some(s => s.id === 'media')).toBe(false)
     expect(SHOTS.find(s => s.id === 'shops')?.angles).toHaveLength(4)
     const library = SHOTS.find(s => s.id === 'library')!
@@ -30,14 +30,32 @@ describe('電影導覽時間軸', () => {
       expect(look.y - pos.y).toBeGreaterThan(-1)
       expect(look.z).toBeLessThan(-48)
     }
-    for (let t = 0; t < CINE_TOTAL; t += 0.25) expect(cinePose(t).capOn).toBe(false)
+    for (const s of SHOTS) {
+      if (s.id==='aerial'||s.id==='finale') continue
+      expect(s.cap?.title).toBeTruthy()
+      expect(s.cap?.text).toBeTruthy()
+      expect(cinePose(s.t0+2).capOn).toBe(true)
+    }
+  })
+  it('每個鏡頭都要移動實機 3D 相機；不得定點變焦或用相片平移', () => {
+    for (const {angle, t0, t1} of ANGLES) {
+      expect(angle.pos.length).toBeGreaterThanOrEqual(2)
+      const start = cinePose(t0, 16/9, true).pos.clone()
+      expect(cinePose(t1-.01, 16/9, true).pos.distanceTo(start),`t=${t0}`).toBeGreaterThan(1)
+    }
+    const tunnel=ANGLES.filter(a=>SHOTS[a.shot].id==='tunnel')
+    expect(tunnel).toHaveLength(1)
+    const start = cinePose(38).pos.clone()
+    expect(cinePose(46.99).pos.distanceTo(start)).toBeGreaterThan(70)
   })
   it('導覽學生跟隨時間行走，跳轉可重現，未安排演員的鏡頭清空', () => {
     const cast = new TourCast()
     const state = (t: number) => cast.sample(t).map(w => [w.pos.x,w.pos.z,w.y,w.distance])
-    expect(scenes.length).toBeGreaterThanOrEqual(7)
+    const covered = ANGLES.filter(a => cast.sample((a.t0+a.t1)/2).length > 0).map(a => SHOTS[a.shot].id)
+    expect(covered).toEqual(expect.arrayContaining(['gate','tunnel','shops','speech','plaza','auditorium','management']))
     for (const [a,b,paths] of scenes) {
-      expect(ANGLES.some(s => s.t0 === a && s.t1 === b)).toBe(true)
+      expect(ANGLES.some(s => s.t0 === a)).toBe(true)
+      expect(ANGLES.some(s => s.t1 === b)).toBe(true)
       const initial = state(a)
       expect(initial).toHaveLength(paths.length)
       const after = state(a + 1)
@@ -48,6 +66,29 @@ describe('電影導覽時間軸', () => {
       expect(state(72)).toEqual([])
       expect(state(a)).toEqual(initial)
     }
+  })
+  it('學生不穿過相機或彼此；校門切到隧道時延續步伐', () => {
+    const cast = new TourCast()
+    let clearance = Infinity
+    for (const [a,b] of scenes) {
+      for (let t=a; t<b; t+=1/30) {
+        const p = cinePose(t).pos
+        const walkers = cast.sample(t)
+        for (const w of walkers) {
+          clearance = Math.min(clearance, Math.hypot(p.x-w.pos.x, p.z-w.pos.z))
+          for (const u of walkers) if (u !== w) clearance = Math.min(clearance, Math.hypot(u.pos.x-w.pos.x, u.pos.z-w.pos.z))
+        }
+      }
+    }
+    expect(clearance).toBeGreaterThan(.6)
+    const before = cast.sample(37.99).map(w => [w.id,w.pos.x,w.pos.z])
+    expect(before.length).toBeGreaterThan(0)
+    const after = cast.sample(38)
+    expect(after).toHaveLength(before.length)
+    after.forEach((w,i) => {
+      expect(w.id).toBe(before[i][0])
+      expect(Math.hypot(w.pos.x-before[i][1],w.pos.z-before[i][2])).toBeLessThan(.02)
+    })
   })
   it('開場與片尾全黑、轉場淡黑', () => {
     expect(veilAt(0)).toBe(0)
@@ -77,6 +118,8 @@ describe('電影導覽時間軸', () => {
         for (const b of solids) {
           // The surveyed bridge runs through the obsolete solid L1 footprint.
           if (deck && floor === 38.05 && b.id === 'L1') continue
+          // The ADM footprint includes the upper deck. lowerShop checks walls and counters below.
+          if (store && b.id === 'ADM' && p.y < 29 && floor < 27) continue
           if (p.y < b.top + 1 && pointInPolygon({ x: p.x, z: p.z }, b.pts)) bad.push(`${id} t=${t.toFixed(1)} 在 ${b.name} 裡`)
         }
       }
@@ -93,7 +136,7 @@ describe('電影導覽時間軸', () => {
       expect(spans[spans.length - 1].t1).toBe(s.t1)
       for (let k = 1; k < spans.length; k++) expect(spans[k].t0).toBe(spans[k - 1].t1)
       for (const a of spans) expect(a.t1 - a.t0).toBeGreaterThanOrEqual(2.5)
-      expect(spans.length, s.id).toBeGreaterThanOrEqual(2)
+      if (s.id !== 'tunnel' && s.id !== 'finale') expect(spans.length, s.id).toBeGreaterThanOrEqual(2)
     }
   })
   /** 時間 t 的 16:9 畫面中 target 的位置（−1～1；上下各約 12% 被電影黑邊蓋住，|y| 要小於 0.75 才看得到） */
@@ -104,7 +147,6 @@ describe('電影導覽時間軸', () => {
     cam.position.copy(p.pos)
     cam.lookAt(p.look)
     cam.updateProjectionMatrix()
-    cam.projectionMatrix.elements[8] += p.shift
     cam.updateMatrixWorld()
     const v = target.clone().project(cam)
     return { p, inFrame: v.z < 1 && Math.abs(v.x) < 0.85 && Math.abs(v.y) < 0.7, v }

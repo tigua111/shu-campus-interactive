@@ -1,6 +1,6 @@
 // 電影導覽（自動導覽）端對端檢查——即時 3D 播放方式（網址 ?tour=live）：需先 `pnpm build`。
 // 啟動 → 黑邊／隱藏一般介面 → 配樂播放與開關 → 逐鏡截圖 → 退出回原本模式（步行、俯瞰）→ 片尾自動退出。
-// 影片播放方式（預設）另見 scripts/video-tour-check.mjs。
+// 舊影片網址的即時 3D 相容檢查另見 scripts/video-tour-check.mjs。
 // 截圖輸出到 ./shots/cine-*.png（CINE_SHOTS=0 可略過逐鏡截圖）。
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'

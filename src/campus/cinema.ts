@@ -1,13 +1,13 @@
 import * as THREE from 'three'
-import { groundHeight } from './data'
+import { GATE_NORMAL, TUNNEL, TUNNEL_AXIS, groundHeight, walkHeight } from './data'
 import { scenes } from './tourCast'
 import { tk } from '../i18n'
 
 /**
  * 電影感自動導覽的時間軸（約 2 分 50 秒，與配樂 tour-theme.mp3 同長）。
  *
- * 每個地點由 2～4 個「角度」組成：地點之間以「淡黑」或「直切」轉場，同一地點的角度之間直切。
- * 每個角度以一個穩定機位或多個機位關鍵點與注視點描述，取樣時用 centripetal Catmull-Rom 曲線串起來，
+ * 每個地點（一段字幕）由 1～4 個「角度」組成：地點之間以「淡黑」或「直切」轉場，同一地點的角度之間直切。
+ * 每個角度以 2～4 個機位關鍵點與注視點描述，取樣時用 centripetal Catmull-Rom 曲線串起來，
  * 再套上緩入緩出、輕微手持晃動與 FOV 變化。
  * 這個模組只做純計算（不碰 DOM、音訊），方便單元測試檢查機位不會鑽進地形或建築。
  *
@@ -37,11 +37,8 @@ export interface Angle {
   roll?: [number, number]
   /** 在隧道或室內：檢查淨空時以步行面而非山頂地形為準 */
   inside?: boolean
-  /** Pan in sensor widths during a locked-off optical zoom. */
-  pan?: number
-  zoom?: number
 }
-/** 一個地點：可由多個角度組成 */
+/** 一個地點（一段字幕）：可由多個角度組成 */
 export interface Shot {
   id: string
   t0: number
@@ -65,74 +62,267 @@ export const END_OUT = 167.2
 export const OUTRO_FADE: [number, number] = [165.4, 167.4]
 const DIP_OUT = 0.5
 
-// 以光學變焦和偏軸取景保持主體淨空，避開臨路樹幹與屋簷。
-// 圖書館由館名、紅色空橋到館門；80 秒接圓桌。與行人共用同一條秒數時間軸。
+// ─── 前校門附近的座標系：s 沿木柵路（往世界大廈為正）、d 往校內為正 ───
+const GA = TUNNEL.pts[0]
+const GN = GATE_NORMAL
+const GU = { x: -GN.z, z: GN.x }
+function gate(s: number, d: number, h: number): V3 {
+  const x = GA.x + GU.x * s + GN.x * d
+  const z = GA.z + GU.z * s + GN.z * d
+  return [x, groundHeight(x, z) + h, z]
+}
+/** 隧道內：沿隧道軸前進 a 公尺（0 為門後隧道起點），高度相對步行面 */
+function tun(a: number, h: number, side = 0): V3 {
+  const o = TUNNEL_AXIS.o
+  const t = TUNNEL_AXIS.n
+  const x = o.x + t.x * a + TUNNEL_AXIS.u.x * side
+  const z = o.z + t.z * a + TUNNEL_AXIS.u.z * side
+  return [x, walkHeight(x, z) + h, z]
+}
+/** 地面以上 h 公尺 */
+function at(x: number, z: number, h: number): V3 {
+  return [x, groundHeight(x, z) + h, z]
+}
+/** 繞 (cx, cz) 的弧線機位：a 為方位角（度，0 = 南、90 = 東、180 = 北） */
+function arc(cx: number, cz: number, r: number, y: number, a0: number, a1: number, n = 4): V3[] {
+  const out: V3[] = []
+  for (let i = 0; i < n; i++) {
+    const a = THREE.MathUtils.degToRad(a0 + ((a1 - a0) * i) / (n - 1))
+    out.push([cx + Math.sin(a) * r, y, cz + Math.cos(a) * r])
+  }
+  return out
+}
+
+/**
+ * 垂直空拍：在 (cx, cz) 正上方 h 公尺、半徑 r 的小圓上慢慢繞（a 同 arc 的方位角），鏡頭始終朝下看著中心，
+ * 畫面會跟著旋轉。h 可給 [起, 訖] 讓鏡頭同時下降。
+ */
+function drone(cx: number, cz: number, h: number | [number, number], r: number, a0: number, a1: number, n = 4): { pos: V3[]; look: V3[] } {
+  const g = groundHeight(cx, cz)
+  const [h0, h1] = typeof h === 'number' ? [h, h] : h
+  const pos = arc(cx, cz, r, 0, a0, a1, n).map((p, i): V3 => [p[0], g + h0 + ((h1 - h0) * i) / (n - 1), p[2]])
+  return { pos, look: pos.map((): V3 => [cx, g, cz]) }
+}
+
+const TL = TUNNEL_AXIS.len
+
 export const SHOTS: Shot[] = [
-  { id: 'aerial', t0: 5, t1: 17.0, enter: 'dip', fadeIn: 1.8, angles: [
-    { dur: 6.5, pos: [[-20.3, 208.7, 242.65]], look: [[-89.82, 19.76, 55.37]], fov: [50, 50], zoom: 1.16, pan: -1, ease: 'soft' },
-    { dur: 5.5, pos: [[-280, 95, 156]], look: [[-224, 27, 78]], fov: [49, 49], zoom: 1.23, pan: 1, ease: 'soft' },
-  ] },
-  { id: 'street', t0: 17, t1: 28.0, enter: 'dip', angles: [
-    { dur: 4, pos: [[-268, 43, 80]], look: [[-241, 39, 63]], fov: [58, 58], zoom: 1.11, pan: 1, ease: 'soft' },
-    { dur: 3.5, pos: [[-277.11, 67.94, 124.11]], look: [[-222.45, 29.82, 78.69]], fov: [45, 45], zoom: 0.87, pan: 1, ease: 'soft' },
-    { dur: 3.5, pos: [[-218.8, 53.15, 146.55]], look: [[-212.47, 41.33, 94.57]], fov: [47, 47], zoom: 1.13, pan: -1, ease: 'soft' },
-  ] },
-  { id: 'gate', t0: 28, t1: 38, enter: 'dip', angles: [
-    { dur: 4, pos: [[-267.42, 50.89, 94.91]], look: [[-227.66, 29.43, 81.89]], fov: [44, 44], zoom: 1.17, pan: 1, ease: 'soft' },
-    { dur: 6, pos: [[-241.89, 27.62, 94.59]], look: [[-223.43, 29.22, 78.38]], fov: [51, 51], zoom: 1.15, pan: 0, ease: 'soft' },
-  ] },
-  { id: 'tunnel', t0: 38, t1: 47, enter: 'cut', angles: [
-    { dur: 5, pos: [[-220.4, 28.35, 75.68]], look: [[-189.6, 29.9, 48.58]], fov: [56, 56], zoom: 1.13, pan: 0, ease: 'soft', inside: true },
-    { dur: 4, pos: [[-203.52, 29.77, 60.81]], look: [[-185.47, 30.88, 44.96]], fov: [56, 56], zoom: 1.1, pan: 0, ease: 'soft', inside: true },
-  ] },
-  { id: 'exit', t0: 47, t1: 54, enter: 'cut', angles: [
-    { dur: 4, pos: [[-171.4, 34.98, 32.04]], look: [[-149.34, 29.81, 17.82]], fov: [58, 58], zoom: 1.18, pan: 1, ease: 'soft' },
-    { dur: 3, pos: [[-142, 30, 20]], look: [[-129, 28, 3]], fov: [62, 62], zoom: 1.1, pan: 1, ease: 'soft' },
-  ] },
-  { id: 'shops', t0: 54, t1: 70.0, enter: 'cut', angles: [
-    { dur: 5.5, pos: [[-135, 28, 13]], look: [[-126, 27, 1]], fov: [64, 64], zoom: 1.14, pan: 0, ease: 'soft', inside: true },
-    { dur: 4.5, pos: [[-130.63, 28.05, 10.46]], look: [[-134.97, 28.67, 6.65]], fov: [67, 67], zoom: 1.1, pan: 1, ease: 'soft', inside: true },
-    { dur: 3.0, pos: [[-128.154, 27.7, -3.279]], look: [[-124, 27.4, -4]], fov: [67, 67], zoom: 1.16, pan: -1, ease: 'soft', inside: true },
-    { dur: 3.0, pos: [[-123.586, 27.7, -3.133]], look: [[-117, 27.6, -8]], fov: [70, 70], zoom: 0.89, pan: 1, ease: 'soft', inside: true },
-  ] },
-  { id: 'library', t0: 70, t1: 80.0, enter: 'dip', angles: [
-    { dur: 4.5, pos: [[-112, 48, -32]], look: [[-109, 54, -52]], fov: [45, 45], zoom: 1.36, pan: -1, ease: 'soft', inside: true },
-    { dur: 2.5, pos: [[-108, 39.67, -42.46]], look: [[-112.2, 39.5, -49]], fov: [52, 52], zoom: 1.2, pan: 0, ease: 'soft', inside: true },
-    { dur: 3.0, pos: [[-109.9, 39.59, -46.6]], look: [[-112.7, 39.45, -51.4]], fov: [49, 49], zoom: 1.28, pan: 0, ease: 'soft', inside: true },
-  ] },
-  { id: 'speech', t0: 80, t1: 90.0, enter: 'dip', angles: [
-    { dur: 4.5, pos: [[-77, 25, -21]], look: [[-86, 24, -40]], fov: [61, 61], zoom: 1.08, pan: 1, ease: 'soft' },
-    { dur: 5.5, pos: [[-80, 24.8, -24]], look: [[-83, 24.5, -34]], fov: [54, 54], zoom: 1.14, pan: 1, ease: 'soft' },
-  ] },
-  { id: 'shewo', t0: 90, t1: 101.0, enter: 'dip', angles: [
-    { dur: 5.5, pos: [[-66, 73, -68]], look: [[-1, 51, -43]], fov: [45, 45], zoom: 1.2, pan: 1, ease: 'soft' },
-    { dur: 5.5, pos: [[-45, 55, -43.5]], look: [[-1, 57.6, -43]], fov: [33, 33], zoom: 1.14, pan: -1, ease: 'soft' },
-  ] },
-  { id: 'plaza', t0: 101, t1: 111, enter: 'dip', angles: [
-    { dur: 4, pos: [[83.71, 72.03, 45.68]], look: [[78.62, 21.99, -20.56]], fov: [49, 49], zoom: 1.16, pan: 1, ease: 'soft' },
-    { dur: 6, pos: [[84.4, 22.65, -17]], look: [[86, 22.12, 4]], fov: [50, 50], zoom: 1.12, pan: 1, ease: 'soft' },
-  ] },
-  { id: 'auditorium', t0: 111, t1: 122.0, enter: 'dip', angles: [
-    { dur: 5.5, pos: [[79, 22.97, -8.5]], look: [[109, 25.7, -14]], fov: [55, 55], zoom: 1.1, pan: 0, ease: 'soft' },
-    { dur: 5.5, pos: [[172.06, 74, 59.54]], look: [[117.1, 25.01, -14]], fov: [48, 48], zoom: 1.2, pan: -1, ease: 'soft' },
-  ] },
-  { id: 'field', t0: 122, t1: 133.0, enter: 'dip', angles: [
-    { dur: 5.5, pos: [[180, 20.5, -26]], look: [[204, 19.6, -21]], fov: [51, 51], zoom: 1.2, pan: 1, ease: 'soft' },
-    { dur: 5.5, pos: [[197.65, 111.99, -34.29]], look: [[206, 18.03, -14]], fov: [51, 51], zoom: 0.85, pan: -1, ease: 'soft' },
-  ] },
-  { id: 'comm', t0: 133, t1: 144.0, enter: 'dip', angles: [
-    { dur: 4.5, pos: [[207.84, 44.02, -30.19]], look: [[263.91, 30.05, -4.57]], fov: [48, 48], zoom: 1.19, pan: 1, ease: 'soft' },
-    { dur: 3.5, pos: [[296, 20.15, 7.4]], look: [[281, 22.2, 4]], fov: [54, 54], zoom: 1.25, pan: -1, ease: 'soft' },
-    { dur: 3.0, pos: [[317.54, 84.02, 65]], look: [[261.02, 23.93, -5]], fov: [45, 45], zoom: 1.12, pan: -1, ease: 'soft' },
-  ] },
-  { id: 'management', t0: 144, t1: 154, enter: 'dip', angles: [
-    { dur: 4, pos: [[201.04, 73.01, 155.98]], look: [[173.9, 14.54, 214]], fov: [45, 45], zoom: 1.15, pan: -1, ease: 'soft' },
-    { dur: 6, pos: [[181, 14.75, 195.8]], look: [[175.3, 15.38, 211.5]], fov: [55, 55], zoom: 1.06, pan: 0, ease: 'soft' },
-  ] },
-  { id: 'finale', t0: 154, t1: 169.5, enter: 'dip', fadeIn: 0.9, angles: [
-    { dur: 5.5, pos: [[150, 190, 170]], look: [[60, 22, 30]], fov: [50, 50], zoom: 0.84, pan: 1, ease: 'soft' },
-    { dur: 10.0, pos: [[66, 340, 260]], look: [[14, 20, 45]], fov: [52, 52], zoom: 0.76, pan: -1, ease: 'soft' },
-  ] },
+  {
+    // 開場：東南高空斜斜滑向西邊 → 直切到前校門與木柵路正上方的垂直空拍
+    id: 'aerial',
+    t0: 5,
+    t1: 17,
+    enter: 'dip',
+    fadeIn: 1.8,
+    angles: [
+      {
+        dur: 6.5,
+        pos: [
+          [40, 240, 260],
+          [-22, 208, 242],
+          [-80, 178, 222],
+        ],
+        look: [
+          [-40, 20, 40],
+          [-92, 20, 56],
+          [-140, 20, 70],
+        ],
+        fov: [48, 46],
+        ease: 'soft',
+        shake: 0.25,
+      },
+      { ...drone(-228, 84, [150, 120], 30, 200, 245), fov: [46, 46], ease: 'soft', shake: 0.15 },
+    ],
+  },
+  {
+    // 木柵路：對街橫移 → 道路上空俯看校門兩側 → 沿木柵路從東南方高處斜看世界大廈與屋頂招牌（慢慢拉遠）
+    id: 'street',
+    t0: 17,
+    t1: 28,
+    enter: 'dip',
+    cap: { num: '02・03', title: tk('新聞大樓 J・世界大廈 W'), text: tk('木柵路一段旁，新聞大樓與粉色的世界大廈分立在校門兩側。') },
+    angles: [
+      { dur: 4.5, pos: [[-274, 44, 74], [-263, 41.5, 85]], look: [[-246, 39, 58], [-235, 36, 70]], fov: [54, 51], ease: 'soft', shake: 0.08 },
+      { dur: 3.5, pos: [gate(-4, -62, 46), gate(2, -54, 41)], look: [gate(0, 12, 4), gate(2, 14, 4)], fov: [42, 40], ease: 'soft', shake: 0.12 },
+      { pos: [gate(51, -27, 27), gate(58, -31, 31)], look: [gate(19, 10, 15), gate(20, 10, 15)], fov: [43, 44], ease: 'soft', shake: 0.1 },
+    ],
+  },
+  {
+    // 前校門：高處俯看拱門與山丘 → 正面推軌，壓低到人眼高度穿過拱門
+    id: 'gate',
+    t0: 28,
+    t1: 38,
+    enter: 'dip',
+    cap: { num: '01', title: tk('前校門'), text: tk('粉色石造拱門，是走進世新的第一個畫面。') },
+    angles: [
+      { dur: 3.5, pos: [gate(-20, -34, 28), gate(-13, -29, 24)], look: [gate(0, 6, 4), gate(0, 8, 4)], fov: [40, 40], ease: 'soft', shake: 0.1 },
+      {
+        // 起點在對面候車廊前緣的路緣（候車廊頂板約 2.9 m 高、在 d −21.5～−24.7，不能從後面穿過）
+        pos: [gate(0.2, -20.2, 3.0), gate(0.15, -12, 2.4), gate(0.1, -4, 1.9)],
+        look: [gate(0, 4, 6.8), tun(3, 4.4), tun(16, 2.1)],
+        fov: [38, 50],
+        ease: 'io',
+        shake: 0.04,
+      },
+    ],
+  },
+  {
+    // 穿山隧道：人眼高度一路直行到出口
+    id: 'tunnel',
+    t0: 38,
+    t1: 47,
+    enter: 'cut',
+    cap: { num: '01', title: tk('穿山隧道'), text: tk('門後是一條筆直穿過山丘、約 70 公尺長的隧道。') },
+    angles: [
+      {
+        pos: [tun(-4, 1.85), tun(TL * 0.35, 1.85), tun(TL * 0.75, 1.85), tun(TL + 4, 2.1)],
+        look: [tun(18, 1.8), tun(TL * 0.35 + 24, 1.8), tun(TL * 0.75 + 24, 1.9), tun(TL + 30, 3)],
+        fov: [52, 54],
+        ease: 'lin',
+        shake: 0.03,
+        inside: true,
+      },
+    ],
+  },
+  {
+    // 從隧道連續升起，沿紅磚路接上商店街，不再飛入坡上的樹冠。
+    id: 'exit', t0: 47, t1: 54, enter: 'cut',
+    cap: { num: '04', title: tk('學生宿舍・翠谷餐廳'), text: tk('出隧道後坡道東側，女生第一宿舍、男生第二宿舍與翠谷餐廳沿坡排列。') },
+    angles: [
+      { dur: 4, pos: [tun(TL + 4, 2.1), tun(TL + 9, 6), [-171, 35, 25]], look: [tun(TL + 30, 3), [-146, 29, 17], [-143, 30, 15]], fov: [54, 51], ease: 'soft', shake: 0.08 },
+      { pos: [[-147, 31, 23], [-139, 29.6, 17]], look: [[-133, 28, 5], [-126, 27, 2]], fov: [62, 60], ease: 'soft' },
+    ],
+  },
+  {
+    id: 'shops', t0: 54, t1: 70, enter: 'cut',
+    cap: { num: '04', title: tk('商店街'), text: tk('出隧道走下層坡道，沿途依序是茶屋、美妝店、漢堡店與便利商店。') },
+    angles: [
+      { dur: 5.5, pos: [[-138.2, 28.25, 14.5], [-135, 28, 13], [-132.4, 27.66, 11.6]], look: [[-129, 27, 2], [-126, 27, 1], [-123, 26.75, -1]], fov: [64, 63], ease: 'soft', inside: true },
+      { dur: 4.5, pos: [[-134, 28.9, 13], [-127.4, 27.3, 7.7]], look: [[-137, 28.8, 8], [-133, 28.55, 5.3]], fov: [66, 65], ease: 'soft', inside: true },
+      { dur: 3, pos: [[-127.24, 27.73, -3.9], [-127.96, 27.71, -3.36], [-128.47, 27.7, -3.26]], look: [[-130.31, 27.48, -3.58], [-130.57, 27.55, -3.32]], fov: [68, 68], ease: 'soft', inside: true },
+      { pos: [[-123.586, 27.7, -3.133], [-122.2, 27.76, -4.6], [-120.9, 27.8, -5.6]], look: [[-117, 27.6, -8], [-115, 27.6, -9]], fov: [70, 68], ease: 'soft', inside: true },
+    ],
+  },
+  {
+    // 由正立面橫移，沿空橋中線進入；不繞屋頂。
+    id: 'library', t0: 70, t1: 80, enter: 'dip',
+    cap: { num: '08', title: tk('圖書館 L'), text: tk('沿著紅色空橋往前走，就是圖書館入口。') },
+    angles: [
+      { dur: 4.5, pos: [[-114, 46.5, -31.3], [-112, 48, -32], [-109, 49.3, -34.5]], look: [[-112, 53.5, -52], [-112, 54, -52]], fov: [46, 43], ease: 'soft' },
+      { dur: 2.5, pos: [[-107.36, 39.69, -41.32], [-109.0, 39.65, -44.35]], look: [[-112.2, 39.5, -49], [-112.3, 39.5, -49.5]], fov: [56, 54], ease: 'soft', inside: true },
+      { pos: [[-109.0, 39.65, -44.35], [-110.22, 39.62, -46.6], [-111.38, 39.57, -48.75]], look: [[-112.3, 39.5, -49.5], [-112.73, 39.45, -51.6]], fov: [54, 50], ease: 'soft', inside: true },
+    ],
+  },
+  {
+    id: 'speech', t0: 80, t1: 90, enter: 'dip',
+    cap: { num: '06', title: tk('圓桌影音播客直播間'), text: tk('八方廣場的圓形玻璃空間，內有錄音圓桌和座椅。') },
+    angles: [
+      { dur: 4.5, pos: [[-76.5, 25.3, -18], [-77.6, 24.85, -22.5]], look: [[-86, 24.2, -40], [-85, 24.5, -37]], fov: [63, 59], ease: 'soft' },
+      { pos: [[-78.7, 24.9, -23], [-81.8, 24.85, -26.3]], look: [[-83, 24.5, -34], [-84, 24.7, -34.5]], fov: [55, 52], ease: 'soft' },
+    ],
+  },
+  {
+    // 舍我樓：全部從西側中庭拍，正對圓柱塔上直書的「舍我樓」字樣
+    //   西北高空下降 → 長焦正面推近字樣 → 西南側高處看整棟
+    id: 'shewo',
+    t0: 90,
+    t1: 101,
+    enter: 'dip',
+    cap: { num: '12・13', title: tk('舍我樓 R・舍我樓 S'), text: tk('紅磚色的舍我樓；圓柱塔上直書「舍我樓」，面向西側的言論廣場。') },
+    angles: [
+      { dur: 4, pos: [[-75, 84, -78], [-58, 70, -62]], look: [[-1, 50, -43], [-1, 53, -43]], fov: [44, 40], ease: 'soft', shake: 0.1 },
+      { dur: 3.5, pos: [[-44, 52, -43.5], [-35, 56, -43.5]], look: [[-1, 55, -43], [-1, 55.5, -43]], fov: [26, 23], ease: 'lin', shake: 0.05 },
+      { pos: arc(4, -42, 80, 70, -110, -86, 3), look: [[4, 40, -42], [4, 40, -42], [4, 40, -42]], fov: [44, 42], ease: 'soft', shake: 0.1 },
+    ],
+  },
+  {
+    // 學校廣場與八風舞台：南側弧繞 → 經過廣場上走動的學生，望向八風舞台
+    id: 'plaza',
+    t0: 101,
+    t1: 111,
+    enter: 'dip',
+    cap: { num: '14・15', title: tk('學校廣場・八風舞台'), text: tk('舍我樓與大禮堂之間的大廣場，北端是後校門，南端是圓形的八風舞台。') },
+    angles: [
+      { dur: 4, pos: arc(78, -20, 66, 72, 15, -5, 3), look: [[78, 22, -20], [79, 22, -21], [79, 22, -21]], fov: [46, 46], ease: 'soft', shake: 0.08 },
+      { pos: [[81.5, 23.35, -19.5], [84.4, 22.65, -17], [87.6, 22.6, -15.3]], look: [[86, 22.1, 4], [87.7, 22.3, 5]], fov: [52, 49], ease: 'soft' },
+    ],
+  },
+  {
+    // 大禮堂：西側廣場跟拍學生 → 東南高處連同廣場與操場
+    id: 'auditorium',
+    t0: 111,
+    t1: 122,
+    enter: 'dip',
+    cap: { num: '17', title: tk('大禮堂 A'), text: tk('白牆紅豎條的大禮堂，北側有階梯步道通往操場。') },
+    angles: [
+      { dur: 5.5, pos: [[77, 23.6, -5], [79, 22.97, -8.5], [81, 23, -12]], look: [[109, 25.4, -14], [109, 26, -14]], fov: [55, 52], ease: 'soft' },
+      { pos: [[176, 76, 56], [168, 72, 63]], look: [[118, 25, -14], [116, 25, -14]], fov: [44, 43], ease: 'soft', shake: 0.1 },
+    ],
+  },
+  {
+    // 操場：貼著跑道低空掠過 → 操場正上方 → 拉起望向傳播大廈
+    id: 'field',
+    t0: 122,
+    t1: 133,
+    enter: 'dip',
+    cap: { num: '18', title: tk('操場'), text: tk('紅色跑道與綠色球場；沿北緣步道往東走，就到傳播大廈。') },
+    angles: [
+      { dur: 4.5, pos: [at(170, -28, 2.6), at(196, -27, 3.2)], look: [[204, 21, -16], [234, 21, -12]], fov: [56, 52], ease: 'soft', shake: 0.1 },
+      { dur: 3.5, ...drone(206, -14, [98, 90], 22, 180, 225), fov: [50, 50], ease: 'soft', shake: 0.1 },
+      { pos: [at(214, -27, 8), [222, 32, -30]], look: [[258, 26, -6], [262, 30, -4]], fov: [50, 48], ease: 'soft', shake: 0.12 },
+    ],
+  },
+  {
+    // 傳播大廈 C 棟：西側弧繞 → 東側入口前，「傳播大廈」字樣入鏡 → 東南高處望回操場
+    id: 'comm',
+    t0: 133,
+    t1: 144,
+    enter: 'dip',
+    cap: { num: '19', title: tk('傳播大廈 C'), text: tk('新聞傳播學院所在地，位於操場東側後方；入口在東側階梯。') },
+    angles: [
+      { dur: 4, pos: arc(264, -4, 62, 44, -104, -126, 3), look: [[264, 30, -4], [264, 30, -5], [264, 30, -5]], fov: [44, 43], ease: 'soft', shake: 0.1 },
+      { dur: 3.5, pos: [[297, 20.9, 7.4], [294, 21.2, 5.6]], look: [[279, 22, 4], [279, 24, 3]], fov: [50, 48], ease: 'soft', shake: 0.06 },
+      { pos: [[322, 86, 62], [313, 82, 68]], look: [[262, 24, -4], [260, 24, -6]], fov: [44, 43], ease: 'soft', shake: 0.1 },
+    ],
+  },
+  {
+    // 管院大樓與全媒體大樓：全部從北側的噴水池廣場拍
+    //   北側高空下降 → 沿廣場橫移，拍攝走過噴水池的學生
+    id: 'management',
+    t0: 144,
+    t1: 154,
+    enter: 'dip',
+    cap: { num: '11・20', title: tk('管院大樓 M・全媒體大樓'), text: tk('管理學院大樓前的噴水池廣場；西側 8 層的全媒體大樓掛著巨幅海報。') },
+    angles: [
+      { dur: 4, pos: [[206, 80, 150], [196, 66, 162]], look: [[174, 14, 214], [174, 15, 214]], fov: [44, 42], ease: 'soft', shake: 0.1 },
+      { pos: [[184, 15.45, 194.6], [181, 14.75, 195.8], [178.4, 15.2, 196.6]], look: [[176, 15.5, 211], [175.3, 15.38, 211.5]], fov: [56, 54], ease: 'soft' },
+    ],
+  },
+  {
+    // 片尾：拉高拉遠，俯看整座依山而建的校園
+    id: 'finale',
+    t0: 154,
+    t1: CINE_TOTAL,
+    enter: 'dip',
+    fadeIn: 0.9,
+    angles: [
+      {
+        pos: [
+          [150, 190, 170],
+          [110, 260, 215],
+          [60, 330, 250],
+        ],
+        look: [
+          [60, 22, 30],
+          [40, 21, 45],
+          [25, 20, 60],
+        ],
+        fov: [48, 50],
+        ease: 'out',
+        shake: 0.25,
+      },
+    ],
+  },
 ]
 
 export const TITLE = { kicker: 'SHIH HSIN UNIVERSITY', title: tk('世新大學'), sub: tk('一座依山而建的校園') }
@@ -143,7 +333,6 @@ export interface CinePose {
   look: THREE.Vector3
   fov: number
   roll: number
-  shift: number
   /** 黑幕不透明度 0～1 */
   veil: number
   shot: Shot | null
@@ -246,7 +435,6 @@ const OUT: CinePose = {
   look: new THREE.Vector3(),
   fov: 45,
   roll: 0,
-  shift: 0,
   veil: 0,
   shot: null,
   shotIndex: 0,
@@ -285,14 +473,6 @@ export function cinePose(t: number, aspect = 16 / 9, reduced = false): CinePose 
     const h = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * ((16 / 9) / aspect) ** 0.75)
     fov = Math.min(92, THREE.MathUtils.radToDeg(h))
   }
-  OUT.shift = 0
-  if (a.zoom) {
-    const from = Math.max(1, 1 / a.zoom), to = Math.max(1, a.zoom)
-    const z = from + (to - from) * e
-    const scale = 1.025 * z
-    OUT.shift = reduced ? 0 : (a.pan ?? 0) * (scale - 1) * 0.72 * (a.zoom > 1 ? 1 : -1)
-    fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) / scale))
-  }
   OUT.fov = fov
   OUT.roll = a.roll ? THREE.MathUtils.degToRad(a.roll[0] + (a.roll[1] - a.roll[0]) * e) : 0
   OUT.angle = a
@@ -300,7 +480,7 @@ export function cinePose(t: number, aspect = 16 / 9, reduced = false): CinePose 
   OUT.veil = veilAt(t)
   OUT.shot = s
   OUT.shotIndex = i
-  OUT.capOn = false
+  OUT.capOn = !!s.cap && t >= s.t0 + 1.1 && t < s.t1 - 1.0
   OUT.titleOn = t >= TITLE_IN && t < TITLE_OUT
   OUT.endOn = t >= END_IN && t < END_OUT
   const high = OUT.pos.y - groundHeight(OUT.pos.x, OUT.pos.z) > 38
