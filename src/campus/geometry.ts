@@ -1,4 +1,5 @@
 import { floorAt, inWest } from './westWalk'
+import { slidePlaza } from './plazaWalk'
 import { AREAS, BOUNDS, BUILDINGS, NEIGHBORS, PATHS, bankWeight, groundHeight, inStairZone, stairPartAt, terrainBaseHeight, type Box, type Vec2 } from './data'
 
 export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
@@ -266,7 +267,16 @@ export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[
     if (floor !== undefined && inWest(q.x,q.z)) return floorAt(q.x, q.z, floor) !== undefined ? q : null
     return (onPaved(q) || onOpenGround(q)) && !insideSolid(q) ? q : null
   }
-  return solve(to) ?? solve({ x: to.x, z: from.z }) ?? solve({ x: from.x, z: to.z }) ?? from
+  const direct = solve(to)
+  if (direct) return direct
+  if (floor !== undefined && inWest(from.x,from.z)) {
+    const slide = slidePlaza(from,to,floor)
+    if (slide && Math.abs((floorAt(slide.x,slide.z,floor) ?? -1)-floor)<.62) {
+      const next = solve(slide)
+      if (next) return next
+    }
+  }
+  return solve({ x: to.x, z: from.z }) ?? solve({ x: from.x, z: to.z }) ?? from
 }
 
 export function routeLength(route: Vec2[]): number {

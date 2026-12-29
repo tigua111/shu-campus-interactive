@@ -1,10 +1,12 @@
 import type { Rail } from './railCollision'
+import { plazaRails } from './plazaEdge'
 
 // World metres from the placed west/court/east meshes, including instance matrices.
 // Grouped by source mesh (k/j). One centreline per stack of rail tubes / panes;
 // keep the heights at BOTH ends. Do not join consecutive rows across openings.
 export const surveyRails: Record<'west' | 'court' | 'east', Rail[]> = {
   west: [
+    ...plazaRails,
     // Library timber canopy supports and the benches on the platform.
     [-109.99,32.77,-33.00,-105.78,32.77,-35.48,.267],
     [-113.17,32.77,-37.11,-111.99,32.77,-36.46,.25],

@@ -1,6 +1,8 @@
 import { finishWestForest } from './westForest'
 import { finishLibrary } from './libraryLanding'
 import { openLibraryPassage } from './libraryOpening'
+import { finishPlazaEdge } from './plazaEdge'
+import { openStudioEntry } from './studioEntry'
 import { finishBrickFoot } from './brickFoot'
 import { finishShops } from './shopInterior'
 import { builtRails } from './builtRails'
@@ -167,6 +169,8 @@ export async function installSurvey(world: CampusWorld) {
     finishShops(world.scene)
     finishPaving(world.scene)
     finishBrickFoot(world.scene)
+    finishPlazaEdge(world.scene)
+    openStudioEntry(world.scene)
     finishLibrary(world.scene)
     openLibraryPassage(world.scene)
     installAffairsDoor(world.scene)
