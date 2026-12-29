@@ -3,7 +3,6 @@ import { audRails, fitAudWay } from './audWay'
 import { finishWestForest } from './westForest'
 import { finishLibrary } from './libraryLanding'
 import { openLibraryPassage } from './libraryOpening'
-import { finishShewoFacade } from './shewoFacade'
 import { finishPlazaEdge } from './plazaEdge'
 import { openStudioEntry } from './studioEntry'
 import { finishBrickFoot } from './brickFoot'
@@ -173,7 +172,6 @@ export async function installSurvey(world: CampusWorld, mobile = false) {
         group.userData.triangles += way.userData.triangles
         fitAudWay(group)
       }
-      if (key === 'court') finishShewoFacade(group)
       // Detached solids remain as lightweight label-ray proxies, never raycast the millions of decorative triangles.
       const r = replacements[key]
       for (const id of r.buildings) {
