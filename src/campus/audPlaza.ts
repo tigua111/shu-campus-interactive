@@ -16,6 +16,7 @@ import { AREAS, AUD_2F, AUD_WALL_X, BACK_GATE, STAGE, STAIR_PARTS, audBase, grou
 import type { Obstacle } from './geometry'
 import { PLAZA_SURVEY } from './plazaSurvey'
 import { signTexture } from './textures'
+import { surface } from './campusFinishes'
 
 export interface PlazaCtx {
   scene: THREE.Scene
@@ -195,6 +196,17 @@ function plazaPavingTexture(): THREE.CanvasTexture {
       g.lineTo(u, R)
       g.moveTo(-R, u)
       g.lineTo(R, u)
+      g.stroke()
+    }
+    // 斜砌紅磚的淺色收縫，讓人行高度仍能讀出菱格與方向，不增加場景物件
+    g.strokeStyle = 'rgba(255,222,204,0.2)'
+    g.lineWidth = 1
+    for (let u = -R; u < R; u += 0.6 * k * 2) {
+      g.beginPath()
+      g.moveTo(u + 2, -R)
+      g.lineTo(u + 2, R)
+      g.moveTo(-R, u + 2)
+      g.lineTo(R, u + 2)
       g.stroke()
     }
     g.restore()
@@ -413,6 +425,9 @@ const M = (() => {
       podocarpus2: lam(0x376b37),
       trunk: lam(0x5b4433),
       magenta: lam(0xc8177a),
+      redAccent: lam(0xa92836),
+      redDeep: lam(0x75232c),
+      warmLight: lam(0xffdf9d, { emissive: 0x9b5b24, emissiveIntensity: 0.45 }),
     }
   }
   return () => (m ??= make())
@@ -506,14 +521,29 @@ export function addAuditoriumFront(ctx: PlazaCtx): void {
     // 2F 玻璃門（西牆）
     const dt = doorTexture(6)
     b.box(lam(0xffffff, { map: dt }), W - 0.12, W - 0.02, top, top + 3.2, -21.0, -9.0)
+    // 門廊視覺主軸：白柱之間以細紅豎向構件銜接，入口以紅色門框收邊
+    for (const z of [-22.1, -17.1, -12.1, -7.1]) b.box(m.redAccent, 98.53, 98.72, top + 0.25, top + 5.12, z - 0.1, z + 0.1)
+    b.box(m.redAccent, W - 0.22, W - 0.04, top, top + 3.38, -21.35, -21.08)
+    b.box(m.redAccent, W - 0.22, W - 0.04, top, top + 3.38, -8.92, -8.65)
+    b.box(m.redAccent, W - 0.22, W - 0.04, top + 3.12, top + 3.38, -21.35, -8.65)
+    // 洗石子雨庇與深色滴水線
+    b.box(lam(0xe1dcd3, { map: surface('stone') }), 97.77, 98.0, top + 4.84, top + 6.3, -26.72, -3.78, 2.6)
+    b.box(m.redDeep, 97.76, 98.0, top + 4.8, top + 4.86, -26.72, -3.78)
+    b.box(m.glass, W - .16, W - .06, top + 3.35, top + 5.19, -21.35, -8.65)
+    for (const z of [-21, -19, -17, -15, -13, -11, -9]) b.box(m.cornerGray, W - .21, W - .12, top + 3.35, top + 5.19, z, z + .075)
+    for (const z of [-24.4, -19.4, -14.4, -9.4, -4.9]) {
+      const lamp = new THREE.CylinderGeometry(0.11, 0.13, 0.04, 10)
+      lamp.translate(98.85, top + 5.18, z)
+      b.add(m.warmLight, lamp)
+    }
     b.flush(ctx.scene)
     // 直書「大禮堂」（北側第一根方柱北面）與雨遮飾帶上的橫式字樣
     const v = ctx.signPlane(signTexture('大禮堂', { color: '#b3202f', bg: '#f6f3ec', vertical: true, w: 256, h: 768, size: 200 }), 0.62, 1.9)
     v.position.set(99.1, top + 2.6, -24.6 - 0.36)
     v.rotation.y = Math.PI
     ctx.scene.add(v)
-    const hs = ctx.signPlane(signTexture('大禮堂', { color: '#b3202f', bg: '#f6f3ec' }), 4.4, 1.0)
-    hs.position.set(97.88, top + 5.35, -15.3)
+    const hs = ctx.signPlane(signTexture('大禮堂', { color: '#221e1e', sub: 'Auditorium', size: 146 }), 5.4, 1.38)
+    hs.position.set(97.72, top + 5.57, -15.3)
     hs.rotation.y = -Math.PI / 2
     ctx.scene.add(hs)
     // 平台外緣碰撞（地面層由步行高差規則擋住；此處只擋白色矮牆）
@@ -681,8 +711,26 @@ export function addAuditoriumFacade(ctx: Pick<PlazaCtx, 'signPlane'>, g: THREE.G
     // 外法線（依多邊形繞向）
     const n = { x: (t.z * cw) as number, z: (-t.x * cw) as number }
     const mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 }
-    if (hiddenByTerrace({ x: mid.x + n.x * 1, z: mid.z + n.z * 1 })) continue
+    const isEntry = hiddenByTerrace({ x: mid.x + n.x, z: mid.z + n.z })
     const yaw = Math.atan2(-t.z, t.x)
+    // 對齊立面三段牆的長窗、窗櫺與突出磚柱；入口上方從雨庇開始。
+    if (n.x < -0.7 && L > 4) {
+      const bays = Math.max(1, Math.round(L / 4.7))
+      const low = ledge + (isEntry ? 6.1 : 1.1)
+      const high = y0 + b.h - 1.6
+      const strip = (mat: THREE.Material, u: number, w: number, from: number, to: number, offset: number, d: number) => {
+        bt.boxAt(mat, w, to - from, d, a.x + t.x * u + n.x * offset, (from + to) / 2, a.z + t.z * u + n.z * offset, yaw)
+      }
+      for (let k = 0; k <= bays; k++) {
+        strip(m.redAccent, .26 + k * (L - .52) / bays, .51, isEntry ? low : ledge, high + 1.4, .21, .43)
+        if (k === bays) break
+        const u = (k + .5) * L / bays
+        strip(m.glass, u, 1.48, low, high, .07, .09)
+        for (const shift of [-.75, 0, .75]) strip(m.cornerGray, u + shift, .065, low, high, .135, .06)
+        for (let h = low; h < high; h += 1.36) strip(m.cornerGray, u, 1.52, h, h + .055, .14, .06)
+      }
+    }
+    if (isEntry) continue
     const ybot = Math.min(groundHeight(a.x + n.x, a.z + n.z), groundHeight(c.x + n.x, c.z + n.z)) - 0.6
     bt.boxAt(m.plinth, L, plTop - ybot, 0.26, mid.x + n.x * 0.13, (plTop + ybot) / 2, mid.z + n.z * 0.13, yaw, 3.6)
     const clg = new THREE.BoxGeometry(L - 0.6, 0.85, 0.08)
@@ -730,6 +778,7 @@ export function addAuditoriumFacade(ctx: Pick<PlazaCtx, 'signPlane'>, g: THREE.G
 export function addPlazaPaving(scene: THREE.Scene): void {
   const tex = plazaPavingTexture()
   const mat = new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  const pavingGeometries: THREE.BufferGeometry[] = []
   for (const id of ['school-plaza', 'aud-front']) {
     const a = AREAS.find(x => x.id === id)
     if (!a) continue
@@ -748,11 +797,14 @@ export function addPlazaPaving(scene: THREE.Scene): void {
     }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     geo.computeVertexNormals()
-    const mesh = new THREE.Mesh(geo, mat)
-    mesh.receiveShadow = true
-    mesh.renderOrder = 1
-    scene.add(mesh)
+    pavingGeometries.push(geo)
   }
+  if (!pavingGeometries.length) return
+  const mesh = new THREE.Mesh(mergeGeometries(pavingGeometries), mat)
+  mesh.receiveShadow = true
+  mesh.renderOrder = 1
+  scene.add(mesh)
+  for (const geo of pavingGeometries) geo.dispose()
 }
 
 // ─── 八風舞台 ─────────────────────────────────────────

@@ -21,7 +21,7 @@ import {
   buildingById,
   centroid,
   groundHeight,
-  splitDelta,
+  splitDelta, splitProject,
   splitPoint, lowerSouth, upperNorth, UPPER_START, LOWER_NORTH_OPEN, CAMPUS,
   BANK_TOE, BANK_LEN, BANK_CUT_X1, BANK_CUT_Z, bankProject, bankTop, bankWeight,
   SPLIT_EDGE,
@@ -33,6 +33,10 @@ import {
   type PathKind,
   type Vec2, shiftDorm, J_FACE, J_PODIUM, frameToWorld, frameLocal, GATE_UF, TUNNEL_AXIS, TUNNEL_HALF, GATE_OPEN_HALF } from './data'
 import { LANDMARKS, type Landmark } from './landmarks'
+import { addShopSigns, shopTexture } from './shopfronts'
+import { addAdminStair, addEntry, addRoundFront, canopyRibs, readingStatue } from './campusLandmarks'
+import { addShewoDetail } from './shewoDetail'
+import { Elevation, paveCampus, surface, wallFinish } from './campusFinishes'
 import { CANOPY } from './canopy'
 import { separateFlush, type FlushWall } from './flush'
 import { PLAZA_SURVEY } from './plazaSurvey'
@@ -374,70 +378,6 @@ function globeLamp(): THREE.Group {
   return g
 }
 
-function shopTexture(): THREE.CanvasTexture {
-  // 一張貼圖＝12 m 長、4.5 m 高的商店街立面
-  const c = document.createElement('canvas')
-  c.width = 768
-  c.height = 288
-  const x = c.getContext('2d')!
-  const py = (m: number) => 288 - (m / 4.5) * 288
-  x.fillStyle = '#34373b'
-  x.fillRect(0, 0, 768, 288)
-  const bays = 4
-  const bw = 768 / bays
-  const signs = ['#c8202b', '#2f8a3a', '#d8d1c4', '#c8202b']
-  const label = ['輕食', '便利商店', '書局', '餐飲']
-  for (let i = 0; i < bays; i++) {
-    const x0 = i * bw
-    // 店內暖光玻璃
-    const grd = x.createLinearGradient(0, py(2.8), 0, py(0))
-    grd.addColorStop(0, '#e0c58f')
-    grd.addColorStop(1, '#8a6f4a')
-    x.fillStyle = grd
-    x.fillRect(x0 + 10, py(2.8), bw - 20, py(0) - py(2.8))
-    x.fillStyle = 'rgba(30,30,30,0.55)'
-    for (let k = 1; k < 4; k++) x.fillRect(x0 + 10 + (k * (bw - 20)) / 4 - 2, py(2.8), 4, py(0) - py(2.8))
-    // 招牌帶
-    x.fillStyle = '#1f2124'
-    x.fillRect(x0 + 6, py(3.5), bw - 12, py(2.9) - py(3.5))
-    x.fillStyle = signs[i]
-    x.fillRect(x0 + 18, py(3.42), bw * 0.55, py(2.98) - py(3.42))
-    x.fillStyle = signs[i] === '#d8d1c4' ? '#333' : '#fff'
-    x.font = 'bold 26px sans-serif'
-    x.textBaseline = 'middle'
-    x.fillText(label[i], x0 + 26, (py(3.42) + py(2.98)) / 2)
-  }
-  // 柱
-  x.fillStyle = '#17181a'
-  for (let i = 0; i <= bays; i++) x.fillRect(i * bw - 7, 0, 14, 288)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  t.wrapS = THREE.RepeatWrapping
-  return t
-}
-
-/** 粉紅磚牆（8 m 長、4.5 m 高）；windows＝粉紅磚一層小樓店面（門、窗、黃色招牌帶） */
-/** 舍我樓紅褐面磚（2 m × 2 m 一張；每塊磚色略有深淺） */
-function sheBrickTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const x = c.getContext('2d')!
-  x.fillStyle = '#7d4a3c'
-  x.fillRect(0, 0, 256, 256)
-  let seed = 7
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  for (let y = 0, row = 0; y < 256; y += 10, row++) {
-    for (let k = row % 2 ? -15 : 0; k < 256; k += 30) {
-      const v = Math.floor(rnd() * 26) - 13
-      x.fillStyle = `rgb(${172 + v},${Math.round(104 + v * 0.7)},${Math.round(82 + v * 0.5)})`
-      x.fillRect(k + 1, y + 1, 28, 8)
-    }
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  return t
-}
 /** 讓 BoxGeometry 各面的 UV 依實際尺寸（每 tile 公尺一張貼圖）重複 */
 function scaleBoxUV(g: THREE.BoxGeometry, w: number, h: number, d: number, tile: number): void {
   const uv = g.getAttribute('uv')
@@ -959,7 +899,16 @@ export class CampusWorld {
       const x = pos.getX(k)
       const z = pos.getZ(k)
       const hill = hillAt(x, z)
-      pos.setY(k, terrainBaseHeight(x, z) + hill)
+      let terrain = terrainBaseHeight(x, z) + hill
+      // 下層步道與上層鋪面分別建模。把接縫下的粗地形壓回下層，避免三角尖峰穿進櫥窗。
+      if (x > -179 && x < -105 && z > -6 && z < 42) {
+        const { s, o } = splitProject(x, z)
+        if (s >= UPPER_START && s < SPLIT_LEN && o >= SPLIT_EDGE - 2.4 && o < SPLIT_EDGE + 2.4) {
+          const low = splitPoint(s, SPLIT_EDGE - 0.4)
+          terrain = Math.min(terrain, groundHeight(low.x, low.z) - 0.15)
+        }
+      }
+      pos.setY(k, terrain)
       const jitter = (r() - 0.5) * 0.06
       const p = { x, z }
       let set = false
@@ -1063,10 +1012,19 @@ export class CampusWorld {
       groups.get(kind)!.push(g)
     }
     for (const [kind, geos] of groups) {
-      const mat = new THREE.MeshLambertMaterial({ color: style[kind].color, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
-      const m = new THREE.Mesh(mergeGeometries(geos), mat)
+      const geom = mergeGeometries(geos)
+      const mat = ['ramp', 'footway', 'covered', 'lane'].includes(kind)
+        ? paveCampus(geom, kind === 'ramp')
+        : new THREE.MeshLambertMaterial({ color: style[kind].color, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
+      const m = new THREE.Mesh(geom, mat)
       m.receiveShadow = true
       this.scene.add(m)
+    }
+    for (const area of AREAS.filter(a => ['speech', 'bafang', 'she-court', 'she-yard', 'she-terrace'].includes(a.id))) {
+      const geom = this.drapePoly(area.pts, 0.078, 1.25, 3.6, true)
+      const paving = new THREE.Mesh(geom, paveCampus(geom))
+      paving.receiveShadow = true
+      this.scene.add(paving)
     }
     // 階梯：每 0.8 公尺一道踏面線
     const stripe = new THREE.MeshBasicMaterial({ color: 0x9d958a })
@@ -1251,7 +1209,9 @@ export class CampusWorld {
     const self = walls.find(w => w.id === b.id)!
     const draw = (pts: Vec2[]) => (isJ ? pts : separateFlush({ ...self, pts }, walls))
     const mass = isJ ? jMassPoly(b.pts) : draw(b.pts)
-    const side = isJ ? facadeMat(b.style, J_PODIUM.floor, -0.4) : facadeMat(b.style, FLOOR_H, SINK)
+    const finish = wallFinish(b)
+    const elevation = finish && new Elevation(b)
+    const side = finish ?? (isJ ? facadeMat(b.style, J_PODIUM.floor, -0.4) : facadeMat(b.style, FLOOR_H, SINK))
     const roof = new THREE.MeshLambertMaterial({ color: STYLE_ROOF[b.style], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
     const parts: [THREE.BufferGeometry, THREE.BufferGeometry][] = []
     if (isJ) {
@@ -1269,6 +1229,7 @@ export class CampusWorld {
       parts.push(prism(mass, base - SINK, top))
     }
     for (const [caps, sides] of parts) {
+      elevation?.finishWall(sides, base)
       const wall = new THREE.Mesh(sides, side)
       const cap = new THREE.Mesh(caps, roof)
       for (const m of [wall, cap]) {
@@ -1295,6 +1256,8 @@ export class CampusWorld {
     const eb = isJ ? base + J_PODIUM.high : base
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.ExtrudeGeometry(shapeOf(mass), { depth: top - eb, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, eb, 0), 30), new THREE.LineBasicMaterial({ color: 0x5a4a42, transparent: true, opacity: 0.45 }))
     g.add(edges)
+    elevation?.addTo(g)
+    if (['R', 'S', 'SE', 'SW'].includes(b.id)) addShewoDetail(g, b, base, top)
     this.addBuildingSigns(b, g, base, top)
     return g
   }
@@ -1441,7 +1404,7 @@ export class CampusWorld {
   }
 
   /** 多邊形三角化後細分（邊長 ≤ maxEdge）並逐點貼地；uv 以 uvScale m 為一單位 */
-  private drapePoly(poly: Vec2[], lift: number, maxEdge: number, uvScale: number): THREE.BufferGeometry {
+  private drapePoly(poly: Vec2[], lift: number, maxEdge: number, uvScale: number, underDeck = false): THREE.BufferGeometry {
     const flat = new THREE.ShapeGeometry(shapeOf(poly))
     flat.rotateX(-Math.PI / 2)
     const geo = new TessellateModifier(maxEdge, 10).modify(flat)
@@ -1450,7 +1413,7 @@ export class CampusWorld {
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i)
       const z = p.getZ(i)
-      p.setY(i, groundHeight(x, z) + lift)
+      p.setY(i, (underDeck ? terrainBaseHeight(x, z) : groundHeight(x, z)) + lift)
       uv.push(x / uvScale, z / uvScale)
     }
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
@@ -1977,29 +1940,19 @@ export class CampusWorld {
     const at = (x: number, z: number) => groundHeight(x, z)
 
     // 舍我樓圓柱樓梯塔（0034_124、0037_117）：粉米色、白色橫帶；嵌入牆面，只做外觀
-    const bandTex = (() => {
-      const c = document.createElement('canvas')
-      c.width = 64
-      c.height = 128
-      const x = c.getContext('2d')!
-      x.fillStyle = '#dcae98'
-      x.fillRect(0, 0, 64, 128)
-      x.fillStyle = '#f6efe8'
-      x.fillRect(0, 0, 64, 8)
-      x.fillRect(0, 14, 64, 4)
-      const t = new THREE.CanvasTexture(c)
-      t.colorSpace = THREE.SRGBColorSpace
-      t.wrapS = t.wrapT = THREE.RepeatWrapping
-      return t
-    })()
     const R = buildingById('R')
     const S = buildingById('S')
     const cyl = (x: number, z: number, r: number, h: number, sign?: string) => {
       const y0 = at(x, z) - 1
-      const t = bandTex.clone()
-      t.needsUpdate = true
-      t.repeat.set(4, h / FLOOR_H)
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 28), new THREE.MeshLambertMaterial({ map: t }))
+      const geo = new THREE.CylinderGeometry(r, r, h, 48)
+      const uv = geo.getAttribute('uv')
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 8, uv.getY(i) * h / 2.7)
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: surface('clay') }))
+      const rings = []
+      for (let y = 3.3; y < h - .1; y += 3.8) {
+        for (const off of [0, .21]) rings.push(new THREE.CylinderGeometry(r + .035, r + .035, off ? .06 : .135, 48, 1, true).translate(x, y0 + y + off, z))
+      }
+      scene.add(new THREE.Mesh(mergeGeometries(rings), new THREE.MeshLambertMaterial({ color: 0xf1e7d9 })))
       m.position.set(x, y0 + h / 2, z)
       m.castShadow = m.receiveShadow = true
       this.occluders.push(m)
@@ -2055,8 +2008,8 @@ export class CampusWorld {
     })
     // 南翼北面的退台陽台（0034_124、0042_022 紅框：面向北側中庭，每層一道白色欄杆陽台）
     this.capture('obj:R-balcony', '舍我樓 R 北面陽台', () => {
-      const slabM = new THREE.MeshLambertMaterial({ color: 0xd9cfc4 })
-      const railM = new THREE.MeshLambertMaterial({ color: 0xf0ece6 })
+      const slabM = new THREE.MeshBasicMaterial({ color: 0x99887e })
+      const railM = new THREE.MeshLambertMaterial({ color: 0xb88776 })
       const x0 = R.box.x0 + 1
       const x1 = R.box.x0 + 33
       const zf = R.box.z0
@@ -2495,9 +2448,13 @@ export class CampusWorld {
       const sy = t.s * (0.9 + r() * 0.5)
       const spin = r() * 6
       const y = terrainHeight(t.x, t.z)
-      m.compose(new THREE.Vector3(t.x, y + 1.5 * t.s, t.z), q.identity(), new THREE.Vector3(t.s, t.s, t.s))
+      const grid = PLAZA_SURVEY.treeGrid
+      const plaza = t.x >= grid.x0 && t.x <= grid.x1 && t.z >= grid.z0 && t.z <= grid.z1
+      const stem = plaza ? 1.48 : 1
+      const radius = plaza ? .85 : 1.1
+      m.compose(new THREE.Vector3(t.x, y + 1.5 * t.s * stem, t.z), q.identity(), new THREE.Vector3(t.s, t.s * stem, t.s))
       trunk.setMatrixAt(i, m)
-      m.compose(new THREE.Vector3(t.x, y + 3 * t.s + 1.6 * sy, t.z), q.setFromEuler(new THREE.Euler(0, spin, 0)), new THREE.Vector3(t.s * 1.1, sy, t.s * 1.1))
+      m.compose(new THREE.Vector3(t.x, y + 3 * t.s * stem + 1.6 * sy, t.z), q.setFromEuler(new THREE.Euler(0, spin, 0)), new THREE.Vector3(t.s * radius, sy, t.s * radius))
       crown.setMatrixAt(i, m)
       if (t.s >= 1.5) col.setHSL(0.25 + r() * 0.07, 0.36 + r() * 0.16, 0.12 + r() * 0.08)
       else col.setHSL(0.24 + r() * 0.08, 0.4 + r() * 0.18, 0.16 + r() * 0.08)
@@ -2774,12 +2731,12 @@ export class CampusWorld {
         gg.translate(0, t, 0)
         ;(i % 2 ? odd : even).push(gg)
       }
-      const stepA = new THREE.Mesh(mergeGeometries(even), new THREE.MeshLambertMaterial({ color: 0xbca99d }))
-      const stepB = new THREE.Mesh(mergeGeometries(odd), new THREE.MeshLambertMaterial({ color: 0xcdbcb0 }))
+      const stepA = new THREE.Mesh(mergeGeometries(even), new THREE.MeshLambertMaterial({ color: 0xb98772 }))
+      const stepB = new THREE.Mesh(mergeGeometries(odd), new THREE.MeshLambertMaterial({ color: 0xddb6a0 }))
       stepA.receiveShadow = stepB.receiveShadow = true
       const discGeo = half(0, R0, DECK_H + 0.02 - bottom)
       discGeo.translate(0, DECK_H + 0.02, 0)
-      const disc = new THREE.Mesh(discGeo, new THREE.MeshLambertMaterial({ color: 0xa65a4a }))
+      const disc = new THREE.Mesh(discGeo, paveCampus(discGeo))
       disc.receiveShadow = true
       const roseGeo = half(2.6, 3.2, 0.03)
       roseGeo.translate(0, DECK_H + 0.05, 0)
@@ -2788,6 +2745,17 @@ export class CampusWorld {
       roofGeo.translate(0, DECK_H + 3.8, 0)
       const roof = new THREE.Mesh(roofGeo, new THREE.MeshLambertMaterial({ color: 0x8e9398 }))
       g.add(stepA, stepB, disc, rose, roof)
+      const lining = half(6, 11.8, .035)
+      lining.translate(0, DECK_H + 3.35, 0)
+      g.add(new THREE.Mesh(lining, new THREE.MeshBasicMaterial({ color: 0xd0ccc4 })))
+      addRoundFront(g)
+      // 只擋落地玻璃，保留正中入口以及原來的扇形階梯。
+      for (let k = 0; k <= 48; k++) {
+        if (k > 20 && k < 28) continue
+        const a = k * Math.PI / 48
+        const p = toWorld(5.75 * Math.cos(a), -6.48 + 5.75 * Math.sin(a))
+        this.obstacles.push({ ...p, r: .21 })
+      }
       const colMat = new THREE.MeshLambertMaterial({ color: 0xdedbd4 })
       for (let i = 0; i < 7; i++) {
         const a = (Math.PI * (i + 0.5)) / 7
@@ -2840,19 +2808,12 @@ export class CampusWorld {
       const z = -47
       const g = new THREE.Group()
       const dark = new THREE.MeshLambertMaterial({ color: 0x2a2c2e })
-      const bronze = new THREE.MeshLambertMaterial({ color: 0x3b3430 })
       const b1 = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.7, 3.8), dark)
       b1.position.y = 0.35
       const b2 = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.6, 2.6), dark)
       b2.position.y = 1.0
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 1.7, 10), bronze)
-      body.position.set(-0.6, 2.15, 0)
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), bronze)
-      head.position.set(-0.6, 3.2, 0)
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.3, 0.35), bronze)
-      slab.position.set(0.8, 1.95, 0.1)
-      slab.rotation.z = -0.25
-      g.add(b1, b2, body, head, slab)
+      g.add(b1, b2)
+      readingStatue(g)
       addStatueChain(g)
       g.traverse(o => (o.castShadow = true))
       g.position.set(x, at(x, z), z)
@@ -2929,7 +2890,7 @@ export class CampusWorld {
       scene.add(g)
     })
     // 舍我樓 R 北側白色張力膜雨棚（中庭西側階梯上方），下有長椅
-    const white = new THREE.MeshLambertMaterial({ color: 0xf4f4f1, side: THREE.DoubleSide })
+    const white = new THREE.MeshBasicMaterial({ color: 0xcacac6, side: THREE.DoubleSide })
     const frame = new THREE.MeshLambertMaterial({ color: 0xd9d9d6 })
     this.capture('obj:she-tent', '舍我樓北側白色雨棚', () => {
       const x0 = -22.5
@@ -2946,6 +2907,7 @@ export class CampusWorld {
       const roof = new THREE.Mesh(geo, white)
       roof.position.y = 4.2 - R
       g.add(roof)
+      canopyRibs(g, R, span, x1 - x0)
       const edgeY = 4.2 - R + R * Math.cos(span)
       for (const sx of [-1, 1])
         for (const sz of [-1, 1]) {
@@ -3073,7 +3035,7 @@ export class CampusWorld {
     const HX1 = 16.5
     const HZ0 = -42.5
     const HZ1 = -33
-    const tex = sheBrickTexture()
+    const tex = surface('clay')
     const brick = new THREE.MeshLambertMaterial({ map: tex })
     const brickDeep = new THREE.MeshLambertMaterial({ map: tex, color: 0xd9c9c0 })
     const concrete = new THREE.MeshLambertMaterial({ color: 0x8e8981 })
@@ -3286,7 +3248,7 @@ export class CampusWorld {
         if (i % 2 === 1) globe(px, at(px, -35) + 3.0, -35, 0, -1)
       }
       // 走廊地磚與天花
-      tiles(XA, XB, -35, -32, 0.14)
+      tiles(XA, XB, -36.6, -32, 0.14)
       ceiling(XA, XB, -35, -32, yR + ARC_H)
       // 二樓懸挑陽台：深 3.5 m、磚欄杆、灰色底板（向東延伸跨過穿堂西口）
       const y2 = yR + ARC_H
@@ -3496,7 +3458,7 @@ export class CampusWorld {
       const geo = new THREE.ExtrudeGeometry(sh, { depth: top - lowest, bevelEnabled: false })
       geo.rotateX(Math.PI / 2)
       geo.translate(0, top, 0)
-      const slab = new THREE.Mesh(geo, [new THREE.MeshLambertMaterial({ color: 0xa3a19b }), new THREE.MeshLambertMaterial({ color: 0x9d9a94 })])
+      const slab = new THREE.Mesh(geo, [paveCampus(geo, true), new THREE.MeshLambertMaterial({ color: 0x9d9a94 })])
       slab.receiveShadow = true
       scene.add(slab)
       // 粉紅磚小樓的磁磚屋頂（正射：平台中段偏暖色的磁磚面）
@@ -3658,7 +3620,9 @@ export class CampusWorld {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
       g.setIndex(idx)
       g.computeVertexNormals()
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }))
+      const m = new THREE.Mesh(g, color === 0xa86b5b || color === 0xa3a19c
+        ? paveCampus(g, color === 0xa3a19c)
+        : new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }))
       m.receiveShadow = true
       scene.add(m)
     }
@@ -3737,6 +3701,7 @@ export class CampusWorld {
     this.capture('obj:adm-shops', '行政大樓下層商店街', () => {
       wallStrip(S_BRICK, S_SHOP, brickMat, 8)
       wallStrip(S_SHOP, S_END, shopMat, 12)
+      addShopSigns(scene, lowAt)
       // 店面雨庇與黑色方柱
       const awn = new THREE.MeshLambertMaterial({ color: 0x2a2c2f })
       const col = new THREE.MeshLambertMaterial({ color: 0x151618 })
@@ -3791,7 +3756,7 @@ export class CampusWorld {
     const aYaw = Math.atan2(-ad.z, ad.x)
     const onFace = (t: number, off: number) => ({ x: A0.x + ad.x * t + an.x * off, z: A0.z + ad.z * t + an.z * off })
     this.capture('obj:adm-planters', '行政大樓前紅磚花台', () => {
-      const brick = new THREE.MeshLambertMaterial({ color: 0x9c4a39 })
+      const brick = new THREE.MeshLambertMaterial({ map: surface('clay'), color: 0xc5a99e })
       const soil = new THREE.MeshLambertMaterial({ color: 0x2f5a2c })
       const shrub = new THREE.MeshLambertMaterial({ color: 0x2c5a2a })
       for (const [t0, t1] of [
@@ -3803,6 +3768,7 @@ export class CampusWorld {
           const p = onFace(t + len / 2, 1.1)
           const y = at(p.x, p.z)
           const box = new THREE.Mesh(new THREE.BoxGeometry(len, 0.8, 1.5), brick)
+          scaleBoxUV(box.geometry, len, .8, 1.5, 2.7)
           box.position.set(p.x, y + 0.4, p.z)
           box.rotation.y = aYaw
           const top = new THREE.Mesh(new THREE.BoxGeometry(len - 0.1, 0.06, 1.3), soil)
@@ -3810,7 +3776,8 @@ export class CampusWorld {
           top.rotation.y = aYaw
           const b = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), shrub)
           b.position.set(p.x, y + 1.25, p.z)
-          b.scale.y = 0.85
+          b.scale.set(len * .96, .92, 1.07)
+          b.rotation.y = aYaw
           scene.add(box, top, b)
         }
       }
@@ -3820,6 +3787,11 @@ export class CampusWorld {
       const y = at(p.x, p.z)
       const g = new THREE.Group()
       const white = new THREE.MeshLambertMaterial({ color: 0xeeeeea })
+      addEntry(g)
+      const stair = new THREE.Group()
+      stair.position.set(2.5, 0, -.72)
+      addAdminStair(stair)
+      g.add(stair)
       const slab = new THREE.Mesh(new THREE.BoxGeometry(7, 0.5, 5), white)
       slab.position.y = 4.6
       g.add(slab)
