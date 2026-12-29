@@ -2,7 +2,7 @@ import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
 import { frameLocal, GATE_UF } from './data'
 import { pathAt } from './geometry'
-import { makeCrowdActor, type CampusRole } from './crowdActor'
+import { makeCrowdActor, PLAYER_EYE_HEIGHT, type CampusRole } from './crowdActor'
 import { CrowdSim, STEP, type Walker, type Witness } from './crowdSim'
 import { bearing, deltaAngle, dist } from './crowdNav'
 import { campusText } from './crowdLines'
@@ -13,6 +13,8 @@ import type { Story } from './story'
 const roleKeys = { student: 'roleStudent', teacher: 'roleTeacher', runner: 'roleRunner', filmer: 'roleFilmer' } as const
 const roleName = (role: CampusRole) => campusText(roleKeys[role])
 const lerp = THREE.MathUtils.lerp
+const SHADOW_EPSILON = 0.006
+const SPEECH_GAP = 0.075
 // 步行面不含視覺鋪面。對應校門框、隧道與步道實際的 lift；坐姿和跑道已單獨定位。
 function pavementLift(w: Walker) {
   if (w.seated || w.role === 'runner') return 0
@@ -35,6 +37,8 @@ class CrowdRenderer {
   private readonly material = wardrobeMaterials()
   private readonly shadow: THREE.InstancedMesh
   private readonly matrix = new THREE.Matrix4()
+  private readonly bounds = new THREE.Box3()
+  private readonly speechPoint = new THREE.Vector3()
   constructor(private readonly limit: number) {
     this.group.name = 'campus-pedestrians'
     const circle = new THREE.CircleGeometry(0.29, 12)
@@ -64,6 +68,13 @@ class CrowdRenderer {
     mesh.setColorAt(mesh.count, o.material.color)
     mesh.count++
   }
+  speechAnchor(id: number) {
+    const actor = this.actors.get(id)
+    if (!actor) return null
+    this.bounds.setFromObject(actor.root)
+    this.speechPoint.set(actor.root.position.x, this.bounds.max.y + SPEECH_GAP, actor.root.position.z)
+    return this.speechPoint
+  }
   draw(people: Walker[], time: number, dt: number, f: number) {
     for (const m of this.shapes.values()) m.count = 0
     this.shadow.count = 0
@@ -78,12 +89,13 @@ class CrowdRenderer {
         z = lerp(w.prevZ, w.pos.z, f),
         y = lerp(w.prevY, w.y, f)
       const lift = pavementLift(w)
-      actor.root.position.set(x, y + lift + 0.056 * actor.root.scale.y, z)
+      const groundY = y + lift
+      actor.root.position.set(x, groundY + actor.root.userData.profile.groundOffset, z)
       actor.root.rotation.y = lerp(w.prevYaw, w.yaw, f)
       actor.animate(w.pose, time, w.speed, lerp(w.prevDistance, w.distance, f), w.gaze, dt)
       actor.root.updateMatrixWorld(true)
       actor.root.traverseVisible(this.collect)
-      this.matrix.makeTranslation(x, y + lift + 0.016, z)
+      this.matrix.makeTranslation(x, groundY + SHADOW_EPSILON, z)
       this.shadow.setMatrixAt(this.shadow.count++, this.matrix)
     }
     for (const m of this.shapes.values()) {
@@ -112,6 +124,7 @@ export class CampusCrowd {
   private readonly carPos = new THREE.Vector3()
   private talking: Walker | null = null
   private readonly visible: Walker[] = []
+  private gateView = false
   constructor(
     private readonly world: CampusWorld,
     private readonly explorer: Explorer,
@@ -166,7 +179,12 @@ export class CampusCrowd {
       this.bubble.hidden = true
       return
     }
-    const p = this.projected.set(w.pos.x, w.y + (w.seated ? 1.56 : 2.07), w.pos.z).project(this.explorer.camera)
+    const anchor = this.graphics.speechAnchor(w.id)
+    if (!anchor) {
+      this.bubble.hidden = true
+      return
+    }
+    const p = this.projected.copy(anchor).project(this.explorer.camera)
     if (p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.05 || p.y < -1.03) {
       this.bubble.hidden = true
       return
@@ -186,6 +204,19 @@ export class CampusCrowd {
     const active = walking && !this.story.blocking && !paused
     this.graphics.group.visible = walking
     this.available = active && !this.story.equipped
+    // 盤查時模擬暫停。僅在切入對話時重畫一次，剔除正好停在鏡頭與警衛之間的行人。
+    const guard = this.world.storyProps.guard?.obstacle
+    const talkingAtGate = walking && this.story.gate !== 'idle'
+    if (talkingAtGate && !this.gateView && guard) {
+      const p = this.explorer.pos, dx = guard.x - p.x, dz = guard.z - p.z
+      const visible = this.visible.filter(w => {
+        const x = w.pos.x - p.x, z = w.pos.z - p.z
+        const t = (x * dx + z * dz) / Math.max(0.01, dx * dx + dz * dz)
+        return t < 0 || t > 1 || Math.hypot(x - dx * t, z - dz * t) > 0.6
+      })
+      this.graphics.draw(visible, this.sim.time + this.remainder, 0, this.remainder / STEP)
+    }
+    this.gateView = talkingAtGate
     if (!active) {
       this.prompt.hidden = this.bubble.hidden = true
       this.focus = null
@@ -228,7 +259,7 @@ export class CampusCrowd {
         this.available &&
         d < 3.5 &&
         a < Math.min(0.68, halfAngle * 0.94) &&
-        Math.abs(camera.position.y - w.y - 1.62) < 1.4 &&
+        Math.abs(camera.position.y - w.y - PLAYER_EYE_HEIGHT) < 1.4 &&
         score < best &&
         this.sim.pavement.sight(v, w.pos)
       ) {

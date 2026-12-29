@@ -1,6 +1,7 @@
 import { TRACK, walkHeight, type Vec2 } from './data'
 import { insideSolid, isWalkable, type Obstacle } from './geometry'
 import type { CampusZone } from './crowdLines'
+import { guardLane } from './gateWalk'
 import map from './crowdRoads.json'
 
 export type Stop = keyof typeof map.stops
@@ -96,7 +97,7 @@ export class Pavement {
   constructor(obstacles: Obstacle[]) {
     for (const o of [
       ...obstacles,
-      { x: -233, z: 84.6, r: 0.58 },
+      ...guardLane,
       { x: -54, z: -43, r: 2.45 },
       ...[-20.5, -17.5, -15].map((x) => ({ x, z: -47.85, r: 0.94 })),
     ]) {

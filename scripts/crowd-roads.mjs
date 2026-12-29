@@ -96,6 +96,11 @@ try {
   const map = await page.evaluate(
     ({ nodes, chains }) => {
       const { world, geo } = window.game
+      // 對話在警衛窗一側，通勤人流改走另一側；由轉向後的門框決定入口點。
+      const a = world.tunnelPts[0], b = world.tunnelPts.at(-1)
+      const len = Math.hypot(b.x - a.x, b.z - a.z)
+      const nx = (b.x - a.x) / len, nz = (b.z - a.z) / len
+      nodes.entry = [a.x + 0.8 * nx - nz, a.z + 0.8 * nz + nx]
       // 半公尺網格，路線保留一人寬，偏好有鋪面的地面。
       const cells = new Map(),
         buckets = new Map(),
@@ -103,7 +108,7 @@ try {
       const key = (x, z) => x * stride + z
       for (const o of [
         ...world.obstacles,
-        { x: -233, z: 84.6, r: 0.72 },
+        ...world.storyProps.guard.lane,
         { x: -54, z: -43, r: 2.9 },
         ...[-20.5, -17.5, -15].map((x) => ({ x, z: -47.85, r: 1 })),
       ]) {
@@ -136,7 +141,7 @@ try {
           for (let i = -r; i <= r; i++)
             for (let j = -r; j <= r; j++) {
               if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue
-              const p = cell(2 * x + i, 2 * z + j)
+              const p = cell(Math.round(2 * x) + i, Math.round(2 * z) + j)
               if (!p) continue
               const d = Math.hypot(i, j) + p.cost
               if (d < score) {
@@ -232,7 +237,7 @@ try {
             b = ids[i],
             path = solve(stops[a], stops[b])
           if (path) roads.push({ a, b, path })
-          else console.log('road: disconnected', a, b)
+          else throw Error('Disconnected route: ' + a + ' to ' + b)
         }
       }
       return { stops: Object.fromEntries(Object.entries(stops).map(([k, v]) => [k, [v.x / 2, v.z / 2]])), roads }

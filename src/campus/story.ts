@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { Explorer } from './explorer'
-import { GATE_NORMAL, TUNNEL } from './data'
+import { GATE_OPEN_HALF, GATE_UF, frameToWorld } from './data'
+import { guardPoint } from './gateWalk'
 import { PROJECTION_LINES, drawProjection, type StoryProps } from './storyProps'
 import { CAR_L, CAR_W } from './car'
 import { sfx, unlockAudio, type Loop } from './sfx'
@@ -34,9 +35,8 @@ export const LIFT_REPLY = '噢抱歉，我忘記世新沒系辦'
 const SPEECH = ['荒謬世新大學！', '還我試拍檔期！', '還我試拍檔期！！', '荒謬世新大學！！']
 
 /** 校門口「警衛線」：門洞往外 0.6 m；沒有放行前不得越過 */
-const A = TUNNEL.pts[0]
-const N = GATE_NORMAL
-const T = { x: N.z, z: -N.x }
+const { o: A, n: N, u: T } = GATE_UF
+const POST = guardPoint(0)
 const BARRIER = -0.6
 const depth = (p: Vec2) => (p.x - A.x) * N.x + (p.z - A.z) * N.z
 const lateral = (p: Vec2) => (p.x - A.x) * T.x + (p.z - A.z) * T.z
@@ -62,7 +62,7 @@ export class Story {
   private tweens: Tween[] = []
   private lookTarget: THREE.Vector3 | null = null
   private advanceWait: (() => void) | null = null
-  private guardStep = new THREE.Vector3()
+  private guardStep = 0
   private guardDraw = 0
   private projIdx = -1
   private time = 0
@@ -277,7 +277,7 @@ export class Story {
   private gateFilter(from: Vec2, to: Vec2): Vec2 {
     if (this.pass || this.explorer.mode !== 'walk') return to
     const dt = depth(to)
-    if (dt > BARRIER && depth(from) <= BARRIER + 0.02 && Math.abs(lateral(to)) < 7) {
+    if (dt > BARRIER && depth(from) <= BARRIER + 0.02 && Math.abs(lateral(to)) < GATE_OPEN_HALF + 0.9) {
       return { x: to.x - N.x * (dt - BARRIER), z: to.z - N.z * (dt - BARRIER) }
     }
     return to
@@ -285,7 +285,7 @@ export class Story {
   private guardHead(out: THREE.Vector3): THREE.Vector3 {
     const g = this.props.guard!
     g.person.head.getWorldPosition(out)
-    out.y += 0.12
+    out.y += 0.12 * g.person.root.scale.y
     return out
   }
   private wait(sec: number, id: number): Promise<boolean> {
@@ -337,25 +337,20 @@ export class Story {
       this.ui.hideDialog()
       this.pass = true
       this.gate = 'idle'
-      // 視線轉向隧道內，再交還操控
-      const cp = this.explorer.camera.position
-      this.lookTarget = new THREE.Vector3(A.x + N.x * 12, cp.y, A.z + N.z * 12)
-      this.tween(0.6, () => undefined, () => this.release())
-      // 警衛往玩家的另一側讓開（站崗點在門洞中線偏 +1.5 m）
-      const side = lateral(this.explorer.pos) > 0.6 ? -2.3 - 1.5 : 2.9 - 1.5
-      const step = new THREE.Vector3(T.x * side - N.x * 0.3, 0, T.z * side - N.z * 0.3)
-      const from = this.guardStep.clone()
-      this.tween(0.8, k => this.guardStep.lerpVectors(from, step, ease(k)))
+      // 沿警衛窗退開，完成後才還給玩家控制，避免迎面撞上仍在移動的碰撞圈。
+      const target = frameToWorld(GATE_UF, 0, 3.2)
+      this.lookTarget = new THREE.Vector3(target.x, this.explorer.camera.position.y, target.z)
+      this.tween(1.05, k => { this.guardStep = ease(k) }, () => this.release())
     } else if (i === 2) {
       if (!(await this.waitOrAdvance(1.8, id))) return
       this.ui.hideDialog()
       // 被請離校門口：退回門外，需重新走近才會再對話
       const p0 = { ...this.explorer.pos }
-      const back = depth(p0) + 8.5
-      const p1 = { x: p0.x - N.x * back, z: p0.z - N.z * back }
+      const p1 = frameToWorld(GATE_UF, 0, -7.1)
+      this.lookTarget = new THREE.Vector3(A.x, this.explorer.camera.position.y, A.z)
       this.gate = 'reply'
       this.tween(
-        0.7,
+        1.25,
         k => {
           const e = ease(k)
           this.explorer.placeAt({ x: lerp(p0.x, p1.x, e), z: lerp(p0.z, p1.z, e) })
@@ -438,7 +433,7 @@ export class Story {
     this.explorer.camFx.kick = 0
     this.explorer.camFx.fov = 0
     this.guardDraw = 0
-    this.guardStep.set(0, 0, 0)
+    this.guardStep = 0
     this.gate = 'idle'
     this.pass = false
     this.armed = true
@@ -456,17 +451,18 @@ export class Story {
   /** 測試／除錯：直接視為已出示學生證（煙霧測試專注在步道，不跑對話） */
   skipGate(): void {
     this.abortGate()
+    this.guardStep = 1
     this.pass = true
   }
 
   // ─── 砸車 ─────────────────────────────────────────
-  private carLocal(p: Vec2): { lx: number; lz: number; d: number } {
+  private carLocal(p: Vec2): { lx: number; lz: number; d: number; level: number } {
     const root = this.props.car!.audi.root
-    this.tmp.set(p.x, root.getWorldPosition(this.tmp2).y, p.z)
+    this.tmp.set(p.x, this.explorer.debugState().floor, p.z)
     root.worldToLocal(this.tmp)
     const dx = Math.max(Math.abs(this.tmp.x) - CAR_L / 2, 0)
     const dz = Math.max(Math.abs(this.tmp.z) - CAR_W / 2, 0)
-    return { lx: this.tmp.x, lz: this.tmp.z, d: Math.hypot(dx, dz) }
+    return { lx: this.tmp.x, lz: this.tmp.z, d: Math.hypot(dx, dz), level: Math.abs(this.tmp.y) }
   }
   /** 點擊／手機動作鈕：靠近車＝拿錘子或敲擊；靠近電梯＝按 F */
   action(ndc: THREE.Vector2 | null): void {
@@ -674,11 +670,20 @@ export class Story {
     const pr = g.person
     const parent = pr.root.parent
     if (!parent) return
-    // 讓位：世界偏移轉成群組本地偏移
     const pyaw = parent.rotation.y
-    const c = Math.cos(-pyaw)
-    const s = Math.sin(-pyaw)
-    pr.root.position.set(g.home.x + this.guardStep.x * c + this.guardStep.z * s, g.home.y, g.home.z - this.guardStep.x * s + this.guardStep.z * c)
+    const t = this.guardStep
+    // capture() 會重設樞紐，所以從實際站崗點套用門框的世界位移和地坪高差。
+    const q = t === 0 ? POST : guardPoint(t)
+    const at = parent.localToWorld(this.tmp.copy(g.home))
+    at.x += q.x - POST.x
+    at.y += q.y - POST.y
+    at.z += q.z - POST.z
+    pr.root.position.copy(parent.worldToLocal(at))
+    // 兩個小退步。髖關節隨左右腳輪流後踏，不再整個人平移。
+    const stride = 0.29 * Math.sin(2 * Math.PI * t)
+    pr.hipL.rotation.x = stride
+    pr.hipR.rotation.x = -stride
+    pr.body.position.y = -0.93 * (1 - Math.cos(stride)) + 0.09 * Math.abs(Math.sin(stride))
     // 碰撞點跟著警衛走（讓位後不會擋在門口）
     pr.root.getWorldPosition(this.tmp)
     g.obstacle.x = this.tmp.x
@@ -686,8 +691,8 @@ export class Story {
     // 觸發與中止
     if (this.gate === 'idle' && !this.pass && walking) {
       const d = depth(p)
-      if (!this.armed && d < -6.5) this.armed = true
-      if (this.armed && d > -5.0 && d < 0.5 && Math.abs(lateral(p)) < 6) void this.startGate()
+      if (!this.armed && (d < -4 || Math.abs(lateral(p)) > GATE_OPEN_HALF + 1)) this.armed = true
+      if (this.armed && d > -2.55 && d < 0.5 && Math.abs(lateral(p)) < GATE_OPEN_HALF) void this.startGate()
     } else if ((this.gate === 'intro' || this.gate === 'choose') && (!walking || Math.abs(depth(p)) > 12 || Math.abs(lateral(p)) > 10)) {
       // 對話中切換模式、傳送或重設：關閉對話
       this.abortGate()
@@ -737,7 +742,8 @@ export class Story {
     o *= 0.93 + 0.07 * Math.sin(t * 37)
     ;(pj.screen.material as THREE.MeshBasicMaterial).opacity = o
     ;(pj.beam.material as THREE.MeshBasicMaterial).opacity = 0.015 + 0.06 * o
-    pj.person.body.rotation.y = 0.05 * Math.sin(t * 0.7)
+    // 手掌、機身和光束保持對準，只讓放映者抬頭察看畫面。
+    pj.person.head.rotation.x = -0.28 + 0.045 * Math.sin(t * 0.7)
   }
 
   private updateProtest(t: number, p: Vec2): void {
@@ -751,7 +757,7 @@ export class Story {
     sp.body.rotation.x = 0.06 * Math.sin(t * 2.6)
     sp.head.rotation.x = -0.08 + 0.1 * beat
     sp.head.rotation.y = 0.35 * Math.sin(t * 0.9)
-    sp.body.position.y = 0.025 * beat
+    sp.torso.rotation.z = 0.025 * beat
     for (const [pr, ph] of [
       [pt.left, 0],
       [pt.right, 1.7],
@@ -760,7 +766,7 @@ export class Story {
       pr.shoulderL.rotation.x = -2.2 - 0.6 * b
       pr.elbowL.rotation.x = -0.9 + 0.6 * b
       pr.shoulderR.rotation.z = 0.06 * Math.sin(t * 3.1 + ph)
-      pr.body.position.y = 0.03 * b
+      pr.head.rotation.x = 0.09 * b
     }
     if (this.bubble) {
       pt.bubbleAnchor.getWorldPosition(this.tmp)
@@ -778,7 +784,7 @@ export class Story {
     if (!car) return
     // 打擊停頓：碎片與車殼彈跳一起凍結一瞬間
     car.audi.update(this.hitStop > 0 ? 0 : dt)
-    const { lx, lz, d } = this.carLocal(p)
+    const { lx, lz, d, level } = this.carLocal(p)
     const centerD = Math.hypot(lx, lz)
     // 防盜警報：損壞 20% 起、最後一下後持續約 9 秒；離開 30 m 外或進入編輯時停止
     const wantAlarm = car.audi.alarmT > 0 && centerD < 30 && !this.isEditing()
@@ -787,8 +793,8 @@ export class Story {
       this.alarmLoop.stop()
       this.alarmLoop = null
     }
-    if (this.carRoof) this.carRoof.visible = walking && centerD < 24
-    this.nearCar = walking && d < 1.9
+    if (this.carRoof) this.carRoof.visible = walking && level < 2.5 && centerD < 24
+    this.nearCar = walking && level < 1.1 && d < 1.9
     if (this.carPrompt) {
       this.carPrompt.visible = this.nearCar && !this.equipped
       if (this.carPrompt.visible) {
@@ -798,7 +804,7 @@ export class Story {
         this.carPrompt.position.set(cx, 1.35, cz)
       }
     }
-    if (this.equipped && (!walking || d > 6 || this.blocking)) this.unequip()
+    if (this.equipped && (!walking || level > 1.6 || d > 6 || this.blocking)) this.unequip()
     // 手機：動作鈕
     if (this.coarse) {
       const label = this.nearCar ? (this.equipped ? '敲' : '砸車') : this.nearLift ? 'Ｆ' : this.equipped ? '敲' : null
@@ -885,7 +891,9 @@ export class Story {
     const lift = this.props.lift
     if (!lift || !this.liftTag) return
     lift.anchor.getWorldPosition(this.tmp)
-    this.nearLift = walking && !this.blocking && Math.hypot(this.tmp.x - p.x, this.tmp.z - p.z) < 3.2
+    // 以門前錨點為準，背面和其他樓層不顯示搭乘提示。
+    const dy = this.tmp.y - this.explorer.debugState().floor
+    this.nearLift = walking && !this.blocking && dy > 1.1 && dy < 3.5 && p.z < this.tmp.z + 0.5 && Math.hypot(this.tmp.x - p.x, this.tmp.z - p.z) < 3.2
     if (this.liftReplyT > 0) {
       this.liftReplyT -= dt
       if (this.liftReplyT <= 0) {

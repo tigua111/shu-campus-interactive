@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { makeArm, makeLeg } from './crowdLimbs'
-import { appearance, dress } from './crowdWear'
+import { ADULT_STATURE_SCALE, appearance, dress } from './crowdWear'
 import { addHead } from './crowdHead'
 import { part as addMesh, reuse } from './crowdSurface'
 
@@ -24,6 +24,12 @@ function mixAngle(current: number, target: number, amount: number): number {
   while (delta < -Math.PI) delta += 2 * Math.PI
   return current + delta * amount
 }
+
+export const PLAYER_EYE_HEIGHT = 1.65
+const PELVIS_BOTTOM = 0.88 - 0.088
+// Walker.y is the per-seat world anchor. Keep the pelvis support at the old 0.418 m
+// seat-surface offset while the actor itself is uniformly scaled down.
+const SEATED_SUPPORT_OFFSET = 0.418
 
 /** 上臂和前臂分別指向手肘、握點；只有閱讀、操作手機和取景時使用。 */
 function armTarget(arm: ReturnType<typeof makeArm>, side: number) {
@@ -154,7 +160,20 @@ export function makeCrowdActor(
   cameraProp.visible = role === 'filmer'
 
   root.scale.set(outfit.width, outfit.height, (outfit.width + outfit.height) * 0.5)
-  root.userData.profile = { face: outfit.face, top: outfit.top, identity: teacher ? 'teacher' : 'student' }
+  root.updateMatrixWorld(true)
+  const bounds = new THREE.Box3().setFromObject(root),
+    groundOffset = -bounds.min.y,
+    seatRigY = (SEATED_SUPPORT_OFFSET - groundOffset) / root.scale.y - PELVIS_BOTTOM
+  root.userData.profile = {
+    face: outfit.face,
+    top: outfit.top,
+    identity: teacher ? 'teacher' : 'student',
+    statureScale: ADULT_STATURE_SCALE,
+    groundOffset,
+    seatRigY,
+    seatSupportOffset: SEATED_SUPPORT_OFFSET,
+    playerEyeHeight: PLAYER_EYE_HEIGHT,
+  }
 
   let rigY = 0
   let bookX = 0
@@ -307,7 +326,7 @@ export function makeCrowdActor(
         upperZTarget = 0.02
         break
       case 'sit':
-        rigYTarget = -0.43
+        rigYTarget = root.userData.profile.seatRigY
         hipLTarget = -Math.PI / 2
         hipRTarget = -Math.PI / 2
         kneeLTarget = Math.PI / 2
@@ -405,6 +424,13 @@ export function makeCrowdActor(
       if (pose !== 'wave') gripR(0.077, cameraY - 0.016, cameraZ, jointBlend)
     }
     if (clipboard) clipboard.visible = pose !== 'read' && pose !== 'sit' && pose !== 'film'
+    if (pose === 'walk' || pose === 'jog' || pose === 'stretch') {
+      // 重用包圍盒，只測雙腿，避免每人每幀重算上衣、五官與手持物。
+      rig.updateWorldMatrix(true, false)
+      bounds.setFromObject(leftLeg.hip).expandByObject(rightLeg.hip)
+      const groundDelta = (root.position.y - groundOffset - bounds.min.y) / root.scale.y
+      if (Math.abs(groundDelta) > 1e-6) rig.position.y += groundDelta
+    }
   }
 
   return { root, animate }

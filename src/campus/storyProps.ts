@@ -1,8 +1,10 @@
 import * as THREE from 'three'
-import { ADM_DIR, GATE_NORMAL, TUNNEL, admFace, groundHeight } from './data'
-import { routeLength, samplePath, type Obstacle } from './geometry'
+import { ADM_DIR, GATE_NORMAL, TUNNEL_AXIS, frameToWorld, admFace, groundHeight } from './data'
+import type { Obstacle } from './geometry'
+import { vaultBayCenter, vaultPoint } from './tunnel'
 import type { PlazaCtx } from './audPlaza'
 import { makePerson, makePistol, makeStool, type Person } from './people'
+import { guardLane, guardPoint } from './gateWalk'
 import { Audi, CAR_L } from './car'
 import type { Vec2 } from './data'
 
@@ -12,7 +14,7 @@ export const STATUE = { x: -56, z: -47, yaw: 0.5 }
 export const PROJECTION_LINES = ['ＫＴＶ大學', '你再問一次 我還是會回答一樣的', '剪映大學', '噴泉大學', '沒有ＰＲ可以用剪映啊', '美圖秀秀大學', '沒系辦大學', '我們不是adobe的股東', 'canva大學']
 
 export interface StoryProps {
-  guard: { person: Person; pistol: THREE.Group; holster: THREE.Object3D; muzzle: THREE.Object3D; home: THREE.Vector3; homeYaw: number; obstacle: Obstacle } | null
+  guard: { person: Person; pistol: THREE.Group; holster: THREE.Object3D; muzzle: THREE.Object3D; home: THREE.Vector3; homeYaw: number; obstacle: Obstacle; lane: Obstacle[] } | null
   projector: { person: Person; screen: THREE.Mesh; beam: THREE.Mesh; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } | null
   protest: { speaker: Person; left: Person; right: Person; bubbleAnchor: THREE.Object3D } | null
   car: { audi: Audi; roofAnchor: THREE.Object3D } | null
@@ -51,17 +53,14 @@ function fitText(g: CanvasRenderingContext2D, lines: string[], cx: number, cy: n
 }
 
 // ─── 前校門警衛 ─────────────────────────────────────────
-/** 拱門內 1.2 m、偏右 1.5 m 站崗，面向木柵路 */
-export function guardHome(): { p: Vec2; yaw: number } {
-  const a = TUNNEL.pts[0]
-  const n = GATE_NORMAL
-  const tan = { x: n.z, z: -n.x }
-  return { p: { x: a.x + n.x * 1.2 + tan.x * 1.5, z: a.z + n.z * 1.2 + tan.z * 1.5 }, yaw: yawFacing(-n.x, -n.z) }
+/** 在警衛窗前方站崗，面向木柵路。 */
+export function guardHome() {
+  return { p: guardPoint(0), yaw: yawFacing(-GATE_NORMAL.x, -GATE_NORMAL.z) }
 }
 function addGuard(ctx: PlazaCtx, out: StoryProps): void {
   ctx.capture('obj:gate-guard', '前校門警衛', () => {
     const { p, yaw } = guardHome()
-    const person = makePerson({ shirt: 0x8fb0d4, pants: 0x1f2a3d, shoes: 0x111111, cap: 0x1f2a3d, belt: 0x141414, skin: 0xd9a983 })
+    const person = makePerson({ scale: 0.87, shirt: 0x8fb0d4, pants: 0x1f2a3d, shoes: 0x111111, cap: 0x1f2a3d, belt: 0x141414, skin: 0xd9a983 })
     // 肩章、胸前名牌
     const badge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.01), lambert(0xd8b23a))
     badge.position.set(-0.09, 1.43, 0.13)
@@ -88,44 +87,51 @@ function addGuard(ctx: PlazaCtx, out: StoryProps): void {
     person.shoulderR.rotation.x = 0.25
     person.elbowL.rotation.x = -0.5
     person.elbowR.rotation.x = -0.5
-    person.root.position.set(p.x, groundHeight(p.x, p.z) + 0.04, p.z)
+    person.root.position.set(p.x, p.y, p.z)
     person.root.rotation.y = yaw
     person.root.traverse(o => (o.castShadow = true))
     ctx.scene.add(person.root)
     const obstacle: Obstacle = { x: p.x, z: p.z, r: 0.35 }
     ctx.obstacles.push(obstacle)
-    out.guard = { person, pistol, holster, muzzle, home: person.root.position.clone(), homeYaw: yaw, obstacle }
+    out.guard = { person, pistol, holster, muzzle, home: person.root.position.clone(), homeYaw: yaw, obstacle, lane: guardLane }
   })
 }
 
 // ─── 隧道盡頭的投影人 ─────────────────────────────────────
+/** 由鏡頭與畫面四角組成只寫入側面的淡藍光束。 */
+function projectorBeamGeometry(lens: THREE.Vector3, corners: THREE.Vector3[]): THREE.BufferGeometry {
+  const bp: number[] = []
+  for (let k = 0; k < corners.length; k++) {
+    const a = corners[k]
+    const b = corners[(k + 1) % corners.length]
+    bp.push(lens.x, lens.y, lens.z, a.x, a.y, a.z, b.x, b.y, b.z)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3))
+  return g
+}
+
 function addProjector(ctx: PlazaCtx, out: StoryProps): void {
   ctx.capture('obj:tunnel-projector', '隧道投影（投影機與天花板文字）', () => {
-    const P = TUNNEL.pts
-    const L = routeLength(P)
-    const sText = L - 12
-    const sPerson = L - 3.4
-    const R = 3.3
-    const BASE = 4.6
-    const ALPHA = 0.74
-    const HALF = 1.45
-    // 天花板上的弧形投影面：沿隧道折線取樣，貼著拱頂內側
-    const NU = 18
-    const NV = 8
+    // 出口前倒數第三組燈帶間，投影面內縮 4 cm，避免與拱面共面閃爍。
+    const sText = vaultBayCenter(TUNNEL_AXIS.len - 9.5)
+    const sPerson = TUNNEL_AXIS.len - 3.2
+    const INSET = 0.04
+    const ALPHA = 0.88
+    const HALF = 1.65
+    const NU = 24
+    const NV = 10
     const pos: number[] = []
     const uv: number[] = []
     const idx: number[] = []
     for (let j = 0; j <= NV; j++) {
       const s = sText - HALF + (2 * HALF * j) / NV
-      const { p, dir } = samplePath(P, s)
-      const side = { x: -dir.z, z: dir.x }
-      const y0 = groundHeight(p.x, p.z) + BASE
       for (let i = 0; i <= NU; i++) {
         const u = i / NU
-        const th = Math.PI / 2 + ALPHA - 2 * ALPHA * u
-        const lat = R * Math.cos(th)
-        pos.push(p.x + side.x * lat, y0 + R * Math.sin(th), p.z + side.z * lat)
-        // 文字上緣朝隧道入口（走進來的人抬頭看時近端在畫面上方）
+        // u=0 放在觀者左側、u=1 放在右側；避免從校門往內看文字左右鏡像。
+        const q = vaultPoint(s, ALPHA * (2 * u - 1), INSET)
+        pos.push(q.x, q.y, q.z)
+        // v=0 為遠端、v=1 為近端；由校門走入時文字上緣保持在畫面上方。
         uv.push(u, 1 - j / NV)
       }
     }
@@ -154,27 +160,25 @@ function addProjector(ctx: PlazaCtx, out: StoryProps): void {
     ctx.scene.add(screen)
     drawProjection(g, PROJECTION_LINES[0])
     tex.needsUpdate = true
-    // 投影人：站在出口前靠牆，面向隧道入口、雙手捧投影機朝上
-    const { p, dir } = samplePath(P, sPerson)
-    const side = { x: -dir.z, z: dir.x }
-    const pp = { x: p.x + side.x * 2.0, z: p.z + side.z * 2.0 }
+    // 投影人：靠單側站立，腳底貼隧道地坪，中央保留約 1.2 m 的直行淨空。
+    const pp = frameToWorld(TUNNEL_AXIS, 1.58, sPerson)
     const gy = groundHeight(pp.x, pp.z)
-    const person = makePerson({ shirt: 0x5d6470, sleeve: 0x5d6470, pants: 0x2f3e5c, shoes: 0xe8e8e8, hair: 0x241c18 })
-    person.root.position.set(pp.x, gy, pp.z)
-    const center = samplePath(P, sText).p
-    const cy = groundHeight(center.x, center.z) + BASE + R
+    const person = makePerson({ shirt: 0x5d6470, sleeve: 0x5d6470, pants: 0x2f3e5c, shoes: 0xe8e8e8, hair: 0x241c18, scale: 0.855 })
+    person.root.position.set(pp.x, gy + 0.05, pp.z)
+    const center = vaultPoint(sText, 0, INSET)
     person.root.rotation.y = yawFacing(center.x - pp.x, center.z - pp.z)
-    person.shoulderL.rotation.x = -1.25
-    person.shoulderR.rotation.x = -1.25
-    person.shoulderL.rotation.z = -0.3
-    person.shoulderR.rotation.z = 0.3
+    person.shoulderL.rotation.x = -1.22
+    person.shoulderR.rotation.x = -1.22
+    // 內收手臂，讓手掌托在機身下緣，而非向兩側張開。
+    person.shoulderL.rotation.z = 0.21
+    person.shoulderR.rotation.z = -0.21
     person.elbowL.rotation.x = -0.55
     person.elbowR.rotation.x = -0.55
-    person.head.rotation.x = -0.35
+    person.head.rotation.x = -0.28
     person.root.traverse(o => (o.castShadow = true))
     ctx.scene.add(person.root)
-    ctx.obstacles.push({ x: pp.x, z: pp.z, r: 0.4 })
-    // 投影機：白色機身＋鏡頭，對準投影面中心
+    ctx.obstacles.push({ x: pp.x, z: pp.z, r: 0.34 })
+    // 投影機：配合 1.60 m 操作員縮小機身，鏡頭仍沿 +z 對準拱頂中心。
     person.root.updateMatrixWorld(true)
     const hands = new THREE.Vector3()
     person.handL.getWorldPosition(hands)
@@ -182,20 +186,19 @@ function addProjector(ctx: PlazaCtx, out: StoryProps): void {
     person.handR.getWorldPosition(hr)
     hands.add(hr).multiplyScalar(0.5)
     const proj = new THREE.Group()
-    const bodyM = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.11, 0.24), lambert(0xe9e9e6))
-    const lensM = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 14), lambert(0x1a1c20))
+    const bodyM = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.18), lambert(0xe9e9e6))
+    const lensM = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.043, 0.045, 14), lambert(0x1a1c20))
     lensM.rotation.x = Math.PI / 2
-    lensM.position.set(0.06, 0, 0.14)
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.038, 14), new THREE.MeshBasicMaterial({ color: 0xdff6ff, toneMapped: false }))
-    glow.position.set(0.06, 0, 0.166)
+    lensM.position.set(0.045, 0, 0.105)
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.031, 14), new THREE.MeshBasicMaterial({ color: 0xdff6ff, toneMapped: false }))
+    glow.position.set(0.045, 0, 0.129)
     proj.add(bodyM, lensM, glow)
-    proj.position.copy(hands).add(new THREE.Vector3(0, 0.08, 0))
-    const target = new THREE.Vector3(center.x, cy, center.z)
-    proj.lookAt(target)
+    proj.position.copy(hands).add(new THREE.Vector3(0, 0.06, 0))
+    proj.lookAt(center)
     ctx.scene.add(proj)
-    // 光束：鏡頭到投影面四角的淡藍色光錐
+    // 光束：以實際鏡頭世界座標連到畫面內框四角，避免與機身或拱頂脫離。
     proj.updateMatrixWorld(true)
-    const lens = new THREE.Vector3(0.06, 0, 0.17).applyMatrix4(proj.matrixWorld)
+    const lens = new THREE.Vector3(0.045, 0, 0.132).applyMatrix4(proj.matrixWorld)
     const corner = (u: number, v: number) => {
       const i = Math.round(u * NU)
       const j = Math.round((1 - v) * NV)
@@ -203,14 +206,7 @@ function addProjector(ctx: PlazaCtx, out: StoryProps): void {
       return new THREE.Vector3(pos[k], pos[k + 1], pos[k + 2])
     }
     const C = [corner(0.12, 0.15), corner(0.88, 0.15), corner(0.88, 0.85), corner(0.12, 0.85)]
-    const bp: number[] = []
-    for (let k = 0; k < 4; k++) {
-      const a = C[k]
-      const b = C[(k + 1) % 4]
-      bp.push(lens.x, lens.y, lens.z, a.x, a.y, a.z, b.x, b.y, b.z)
-    }
-    const bg = new THREE.BufferGeometry()
-    bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3))
+    const bg = projectorBeamGeometry(lens, C)
     const beam = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false }))
     beam.renderOrder = 2
     ctx.scene.add(beam)
@@ -269,7 +265,7 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
     stool.position.set(c.x, y, c.z)
     stool.rotation.y = yaw
     ctx.scene.add(stool)
-    const speaker = makePerson({ shirt: 0xb8282f, pants: 0x22252b, shoes: 0x2b2b2b, hair: 0x1a1512 })
+    const speaker = makePerson({ scale: 0.86, shirt: 0xb8282f, pants: 0x22252b, shoes: 0x2b2b2b, hair: 0x1a1512 })
     speaker.root.position.set(c.x, y + 0.45, c.z)
     speaker.root.rotation.y = yaw
     // 左手拿著講稿
@@ -282,7 +278,7 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
     ctx.scene.add(speaker.root)
     const side = (lat: number, st: { shirt: number; pants: number; hair: number }, text: string, color: string) => {
       const p = at(4.1, lat)
-      const pr = makePerson({ ...st, shoes: 0x303030 })
+      const pr = makePerson({ ...st, scale: lat < 0 ? 0.84 : 0.87, shoes: 0x303030 })
       pr.root.position.set(p.x, groundHeight(p.x, p.z), p.z)
       pr.root.rotation.y = yaw + (lat > 0 ? -0.25 : 0.25)
       const pc = placard(text, color)
@@ -454,11 +450,11 @@ function mergeAll(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 // ─── 舍我樓一樓電梯 ───────────────────────────────────────
 /** 穿堂南牆（z=-33，面朝北）東段：兩部不鏽鋼電梯、叫車按鈕、樓層顯示 */
-export const LIFT_SPOT = { x: 13.55, z: -34.1 }
+export const LIFT_SPOT = { x: 13.55, z: -33.6 }
 function addLift(ctx: PlazaCtx, out: StoryProps): void {
   ctx.capture('obj:SE-lift', '舍我樓一樓電梯', () => {
-    const Z = -33.0
-    const y = groundHeight(13.55, -33.6)
+    const Z = LIFT_SPOT.z + 0.6
+    const y = groundHeight(LIFT_SPOT.x, LIFT_SPOT.z)
     const g = new THREE.Group()
     const steel = new THREE.MeshPhongMaterial({ color: 0xb7bcc2, specular: 0xdddddd, shininess: 60 })
     const frame = new THREE.MeshPhongMaterial({ color: 0x8e9399, specular: 0xaaaaaa, shininess: 40 })
@@ -518,7 +514,7 @@ function addLift(ctx: PlazaCtx, out: StoryProps): void {
     mat.position.set(13.55, 0.02, Z - 0.75)
     g.add(mat)
     const anchor = new THREE.Object3D()
-    anchor.position.set(LIFT_SPOT.x, 2.2, Z - 0.6)
+    anchor.position.set(LIFT_SPOT.x, 2.2, LIFT_SPOT.z)
     g.add(anchor)
     // 穿堂地磚比地面高 0.14 m
     g.position.y = y + 0.14
@@ -536,6 +532,7 @@ function addCar(ctx: PlazaCtx, out: StoryProps): void {
   ctx.capture('obj:adm-audi', '董事會專車（黑色奧迪）', () => {
     const p = admFace(CAR_SPOT.t, CAR_SPOT.off)
     const audi = new Audi()
+    // 上層平台：四個輪胎的接觸面均為當地地面 + 2 cm。
     audi.root.position.set(p.x, groundHeight(p.x, p.z) + 0.02, p.z)
     audi.root.rotation.y = Math.atan2(-ADM_DIR.z, ADM_DIR.x)
     ctx.scene.add(audi.root)

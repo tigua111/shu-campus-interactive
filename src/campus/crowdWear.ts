@@ -4,6 +4,9 @@ import { loft, piping, part, reuse, Surface, type Ring } from './crowdSurface'
 import fit from './crowdFit.json'
 import type { CampusRole } from './crowdActor'
 
+/** 以玩家 1.65 m 視高為基準，整體等比縮小約 9%，避免只壓扁身高。 */
+export const ADULT_STATURE_SCALE = 0.91
+
 export function appearance(id: number, role: CampusRole, seed: number) {
   const teacher = role === 'teacher',
     runner = role === 'runner'
@@ -22,8 +25,8 @@ export function appearance(id: number, role: CampusRole, seed: number) {
   const sleeve = new THREE.Color(fit.sleeves[top]).multiply(new THREE.Color(dye)).getHex()
   const pants = teacher ? [0x32353b, 0x35333a, 0x51473e, 0x27303a] : [0x33465b, 0x313337, 0x495968, 0x7b7160, 0x253043, 0x28282b]
   const shoes = teacher ? 0x332c29 : [0xe8e5da, 0x363a40, 0x6e7370, 0xd3cfc2][(seed >>> 14) % 4]
-  const height = (female ? 0.947 : 1.006) + (((seed >>> 18) % 9) - 4) * 0.009
-  const width = (female ? 0.922 : 1.01) + (((seed >>> 4) % 9) - 4) * 0.015
+  const height = ((female ? 0.947 : 1.006) + (((seed >>> 18) % 9) - 4) * 0.009) * ADULT_STATURE_SCALE
+  const width = ((female ? 0.922 : 1.01) + (((seed >>> 4) % 9) - 4) * 0.015) * ADULT_STATURE_SCALE
   return {
     face,
     female,

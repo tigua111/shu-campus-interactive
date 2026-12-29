@@ -1,4 +1,4 @@
-import { TRACK, groundHeight, walkHeight, type Vec2 } from './data'
+import { GATE_UF, frameToWorld, TRACK, groundHeight, walkHeight, type Vec2 } from './data'
 import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
 import { campusChat, campusReply, campusText, type CampusIdentity } from './crowdLines'
@@ -112,8 +112,8 @@ export class CrowdSim {
     this.pavement = new Pavement(obstacles)
     // 門外有兩位約好一起進校的同學，站在通行動線旁。從同一個目的地出發，錯開腳步。
     const pair: Stop[] = ['friends', 'poster', 'exit', 'dorm', 'wait']
-    const a = this.add('student', pair, { x: -239.45, z: 92.9 }, 1.27)
-    const b = this.add('student', pair, { x: -238.18, z: 93.02 }, 1.31)
+    const a = this.add('student', pair, frameToWorld(GATE_UF, 0.91, -9.3), 1.27)
+    const b = this.add('student', pair, frameToWorld(GATE_UF, 2.02, -8.62), 1.31)
     a.mate = b
     b.mate = a
     this.startChat(a, b)

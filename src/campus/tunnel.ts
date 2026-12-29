@@ -16,6 +16,7 @@ const A = TUNNEL_AXIS
 const TH = TUNNEL_HALF
 const TS = TUNNEL_SPRING
 const BAY = 4.5
+const FIRST_LIGHT = 1.2
 const lam = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ color, ...extra })
 
 /** 斷面橫向位置 U（往右為正）在門體背面上的起點（沿隧道距離） */
@@ -52,6 +53,18 @@ function fy(s: number): number {
   const x = Math.max(0, Math.min(f.length - 1.001, s - S_MIN))
   const i = Math.floor(x)
   return f[i] + (f[i + 1] - f[i]) * (x - i)
+}
+
+/** 找最接近指定位置的兩條拱燈之間的中心。s 從門體背面算起。 */
+export function vaultBayCenter(s: number): number {
+  return FIRST_LIGHT + BAY * (Math.floor((s - FIRST_LIGHT) / BAY) + 0.5)
+}
+
+/** 拱內表面共用平滑的軸線高程，不能用側邊的山坡地面代替。正角朝進校方向右側。 */
+export function vaultPoint(s: number, angle: number, inset: number): THREE.Vector3 {
+  const r = TH - inset
+  const p = frameToWorld(A, r * Math.sin(angle), s)
+  return new THREE.Vector3(p.x, fy(s) + TS + r * Math.cos(angle), p.z)
 }
 
 // ─── 程序貼圖 ─────────────────────────────────────────
@@ -451,7 +464,7 @@ export function addTunnel(ctx: PlazaCtx): THREE.Mesh[] {
   // 壁柱、展示櫃、拱形燈條、監視器
   const r = rand(91)
   for (let k = 0; ; k++) {
-    const s = 1.2 + BAY * k
+    const s = FIRST_LIGHT + BAY * k
     if (s > L - 1.4) break
     for (const side of [-1, 1]) {
       const U = side * TH

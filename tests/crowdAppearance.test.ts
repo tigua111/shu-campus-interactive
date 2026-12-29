@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { it, expect } from 'vitest'
-import { makeCrowdActor } from '../src/campus/crowdActor'
+import { ADULT_STATURE_SCALE } from '../src/campus/crowdWear'
+import { makeCrowdActor, PLAYER_EYE_HEIGHT } from '../src/campus/crowdActor'
 import { CrowdSim } from '../src/campus/crowdSim'
 
 it('行人身分決定臉部與衣著分區；所有姿態原點固定，網格在人體範圍內', () => {
@@ -10,11 +11,16 @@ it('行人身分決定臉部與衣著分區；所有姿態原點固定，網格�
   const checked = new Set<THREE.BufferGeometry>()
   for (const person of people) {
     const { root, animate } = makeCrowdActor(person.id, person.role)
-    const { face, top, identity } = root.userData.profile
+    const { face, top, identity, statureScale, groundOffset } = root.userData.profile
     expect(identity).toBe(person.identity)
     expect(face >= 8).toBe(identity === 'teacher')
     expect(top === 3 || top === 4).toBe(identity === 'teacher')
     expect(top === 5).toBe(person.role === 'runner')
+    expect(statureScale).toBe(ADULT_STATURE_SCALE)
+    expect(statureScale).toBeCloseTo(0.91, 3)
+    expect(root.scale.y).toBeGreaterThan(0.82)
+    expect(root.scale.y).toBeLessThan(0.96)
+    expect(root.scale.z).toBeCloseTo((root.scale.x + root.scale.y) * 0.5, 6)
     heads.add(face)
     looks.add(top)
     animate('idle', 0, 0, 0, 0, 0)
@@ -42,9 +48,48 @@ it('行人身分決定臉部與衣著分區；所有姿態原點固定，網格�
     expect(Math.max(...counts.values())).toBeLessThanOrEqual(4)
     const box = new THREE.Box3().setFromObject(root)
     expect(box.min.y).toBeCloseTo(-0.055 * root.scale.y, 3)
-    expect(box.max.y).toBeGreaterThan(1.45)
-    expect(box.max.y).toBeLessThan(1.92)
+    expect(groundOffset).toBeCloseTo(-box.min.y, 3)
+    expect(box.min.y + groundOffset).toBeCloseTo(0, 4)
+    expect(box.max.y).toBeGreaterThan(1.3)
+    expect(box.max.y).toBeLessThan(1.62)
   }
   expect(heads.size).toBe(12)
   expect(looks.size).toBe(6)
+})
+
+it('坐姿以實際骨盆支撐點對齊座面；近距離與遠距離不改變角色尺寸', () => {
+  const near = makeCrowdActor(2, 'student'),
+    far = makeCrowdActor(2, 'student')
+  near.animate('idle', 0, 0, 0.5, 0, 0.1)
+  far.animate('idle', 0, 0, 48, 0, 0.1)
+  near.root.updateMatrixWorld(true)
+  far.root.updateMatrixWorld(true)
+  const nearBox = new THREE.Box3().setFromObject(near.root),
+    farBox = new THREE.Box3().setFromObject(far.root),
+    nearSize = nearBox.getSize(new THREE.Vector3()),
+    farSize = farBox.getSize(new THREE.Vector3())
+  expect(near.root.scale.toArray()).toEqual(far.root.scale.toArray())
+  expect(nearSize.toArray()).toEqual(farSize.toArray())
+  expect(near.root.userData.profile.groundOffset).toBe(far.root.userData.profile.groundOffset)
+
+  for (const [pose, speed] of [
+    ['walk', 1.1],
+    ['jog', 2.3],
+  ] as const) {
+    const moving = makeCrowdActor(2, 'student')
+    for (let i = 0; i < 20; i++) moving.animate(pose, 1.7, speed, 2, 0, 0.1)
+    moving.root.updateMatrixWorld(true)
+    const movingBox = new THREE.Box3().setFromObject(moving.root)
+    expect(movingBox.min.y + moving.root.userData.profile.groundOffset).toBeCloseTo(0, 4)
+  }
+
+  const seated = makeCrowdActor(2, 'student')
+  for (let i = 0; i < 12; i++) seated.animate('sit', 0, 0, 0, 0, 0.1)
+  const profile = seated.root.userData.profile,
+    pelvisBottom = 0.88 - 0.088,
+    supportY = profile.groundOffset + (pelvisBottom + profile.seatRigY) * seated.root.scale.y
+  expect(profile.playerEyeHeight).toBe(PLAYER_EYE_HEIGHT)
+  expect(profile.playerEyeHeight).toBeCloseTo(1.65, 3)
+  expect(profile.seatSupportOffset).toBeCloseTo(0.418, 3)
+  expect(supportY).toBeCloseTo(profile.seatSupportOffset, 4)
 })

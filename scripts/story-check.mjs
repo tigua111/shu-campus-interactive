@@ -52,7 +52,7 @@ const gate = page =>
   page.evaluate(() => {
     const { explorer, story, world } = window.__campus
     const A = world.tunnelPts[0]
-    const B = world.tunnelPts[1]
+    const B = world.tunnelPts.at(-1)
     const len = Math.hypot(B.x - A.x, B.z - A.z)
     const N = { x: (B.x - A.x)/len, z: (B.z - A.z)/len }
     const p = explorer.pos
@@ -93,10 +93,10 @@ try {
   let g = await gate(page)
   check(g.gate === 'idle' && !g.pass && g.depth < -10, `starts outside the gate (depth ${g.depth.toFixed(1)})`)
   await page.keyboard.down('KeyW')
-  await step(page, 80)
+  await tick(page, 80)
   await page.keyboard.up('KeyW')
   g = await gate(page)
-  check(g.depth <= -0.55 && g.depth > -1.5, `guard line stops the player at the gate (depth ${g.depth.toFixed(2)})`)
+  check(g.depth > -2.6 && g.depth < -1.45, `walking normally stops close to the guard (depth ${g.depth.toFixed(2)})`)
   await until(page, () => window.__campus.story.gate === 'choose', 'guard dialog choices')
   g = await gate(page)
   check(g.locked && g.talks === 1, 'walking up to the gate starts the guard dialog and locks movement')
@@ -162,10 +162,22 @@ try {
   await page.keyboard.down('KeyW')
   await step(page, 80)
   await page.keyboard.up('KeyW')
+  g = await gate(page)
+  check(g.depth <= -0.55 && g.depth > -1.5, `guard line still stops movement without story ticks (depth ${g.depth.toFixed(2)})`)
   await until(page, () => window.__campus.story.gate === 'choose', 'third guard dialog')
   await page.click('.sd-choice[data-choice="1"]')
   await until(page, () => window.__campus.story.pass && window.__campus.story.gate === 'idle' && !window.__campus.explorer.locked, 'option 1 to let the player in')
   await page.keyboard.down('KeyW')
+  const aside = await page.evaluate(() => {
+    const { world, THREE, geo } = window.__campus
+    const g = world.storyProps.guard
+    const p = g.person.root.getWorldPosition(new THREE.Vector3())
+    const a = world.tunnelPts[0], b = world.tunnelPts.at(-1)
+    const u = ((p.z - a.z) * (b.x - a.x) - (p.x - a.x) * (b.z - a.z)) / Math.hypot(b.x - a.x, b.z - a.z)
+    return { u, obstacle: Math.hypot(g.obstacle.x - p.x, g.obstacle.z - p.z), floor: p.y - geo.walkHeight(p.x, p.z) }
+  })
+  check(aside.u < -1.3 && aside.u > -1.85 && aside.obstacle < 0.002 && Math.abs(aside.floor - 0.05) < 0.01,
+    `guard stops on tile beside the window, clear of wall and center (${JSON.stringify(aside)})`)
   await step(page, 40)
   await page.keyboard.up('KeyW')
   g = await gate(page)
@@ -173,7 +185,7 @@ try {
   await page.evaluate(() => {
     const { explorer, world } = window.__campus
     const A = world.tunnelPts[0]
-    const B = world.tunnelPts[1]
+    const B = world.tunnelPts.at(-1)
     const len = Math.hypot(B.x - A.x, B.z - A.z)
     explorer.teleport({ x: A.x - (B.x-A.x) / len * 7, z: A.z - (B.z-A.z) / len * 7 }, A)
   })
@@ -186,8 +198,8 @@ try {
     const P = world.tunnelPts
     let L = 0
     for (let i = 1; i < P.length; i++) L += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z)
-    // 投影面在出口前 12 m；從前方 7 m 處抬頭看
-    let s = L - 19
+    // 從出口前 14 m 走道上抬頭看燈帶之間的投影
+    let s = L - 14
     let p = P[0]
     let q = P[1]
     for (let i = 1; i < P.length; i++) {
@@ -204,11 +216,25 @@ try {
     explorer.pitch = 0.62
   })
   await tick(page, 6)
+  await until(page, () => window.__campus.world.storyProps.projector.screen.material.opacity > 0.5, 'projection fade-in')
   const proj = await page.evaluate(() => {
-    const pj = window.__campus.world.storyProps.projector
-    return { ok: !!pj, opacity: pj.screen.material.opacity }
+    const { world, explorer, THREE, geo } = window.__campus
+    const { screen, person } = world.storyProps.projector
+    const cam = explorer.camera
+    cam.updateMatrixWorld()
+    const { position, uv } = screen.geometry.attributes
+    const ndc = i => screen.localToWorld(new THREE.Vector3().fromBufferAttribute(position, i)).project(cam)
+    const mid = (position.count - 1) / 2
+    const center = ndc(mid)
+    const op = person.root.getWorldPosition(new THREE.Vector3())
+    const { x, z } = world.tunnelPts.at(-1)
+    return { x: center.x, y: center.y, z: center.z, upright: ndc(0).y > ndc(position.count - 1).y,
+      readable: (ndc(mid + 1).x - ndc(mid - 1).x) * (uv.getX(mid + 1) - uv.getX(mid - 1)) > 0,
+      feet: op.y - geo.walkHeight(op.x, op.z), exit: Math.hypot(x - op.x, z - op.z) }
   })
-  check(proj.ok && proj.opacity > 0.2, `projection on the tunnel ceiling is visible (opacity ${proj.opacity.toFixed(2)})`)
+  check(Math.abs(proj.x) < 0.2 && Math.abs(proj.y) < 0.4 && proj.z < 1 && proj.z > 0 && proj.readable && proj.upright,
+    `projection faces the incoming camera without mirroring (${JSON.stringify(proj)})`)
+  check(Math.abs(proj.feet - 0.05) < 0.01 && proj.exit > 3 && proj.exit < 4, 'projector operator stands on tile inside the exit')
   await shot(page, 'p1-projection')
   // 換到下一句
   await tick(page, 76)
@@ -330,7 +356,8 @@ try {
     const r = world.storyProps.car.audi.root
     r.updateMatrixWorld(true)
     const p = new THREE.Vector3(0.6, 0, 2.6).applyMatrix4(r.matrixWorld)
-    explorer.teleport({ x: p.x, z: p.z }, { x: r.position.x, z: r.position.z })
+    const center = r.getWorldPosition(new THREE.Vector3())
+    explorer.teleport({ x: p.x, z: p.z }, { x: center.x, z: center.z })
   })
   await tick(m, 4)
   const act = await m.$eval('.sact', el => ({ open: el.classList.contains('is-open'), text: el.textContent }))
