@@ -1,4 +1,7 @@
 import { finishShops } from './shopInterior'
+import { builtRails } from './builtRails'
+import { surveyRails } from './surveyRails'
+import { RailIndex, worldRails } from './railCollision'
 import { finishPaving } from './plazaPaving'
 import { installAffairsDoor } from './affairsDoor'
 import { plazaPoint, terraceLamp } from './plazaWalk'
@@ -126,7 +129,10 @@ function moveStairLamp(scene: THREE.Scene) {
 }
 
 export async function installSurvey(world: CampusWorld) {
-  if (new URLSearchParams(location.search).get('campus') === 'original') return
+  if (new URLSearchParams(location.search).get('campus') === 'original') {
+    worldRails.set(world.obstacles, new RailIndex(builtRails(world.scene)))
+    return
+  }
   const status: Record<string,number> = {}
   world.scene.userData.survey = status
   await Promise.all((Object.keys(replacements) as Key[]).map(async key => {
@@ -159,4 +165,7 @@ export async function installSurvey(world: CampusWorld) {
     installAffairsDoor(world.scene)
     moveStairLamp(world.scene)
   }
+  const rails = builtRails(world.scene)
+  for (const key of Object.keys(surveyRails) as Key[]) if (status[key]) rails.push(...surveyRails[key])
+  worldRails.set(world.obstacles, new RailIndex(rails))
 }

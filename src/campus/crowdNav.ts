@@ -1,4 +1,5 @@
 import { TRACK, walkHeight, type Vec2 } from './data'
+import { worldRails, type RailIndex } from './railCollision'
 import { insideSolid, isWalkable, type Obstacle } from './geometry'
 import type { CampusZone } from './crowdLines'
 import { guardLane } from './gateWalk'
@@ -94,7 +95,9 @@ export function trackPath(lane: number): Vec2[] {
 const key = (x: number, z: number) => x * 4096 + z
 export class Pavement {
   private readonly grid = new Map<number, Obstacle[]>()
+  readonly rails?: RailIndex
   constructor(obstacles: Obstacle[]) {
+    this.rails = worldRails.get(obstacles)
     for (const o of [
       ...obstacles,
       ...guardLane,
@@ -110,13 +113,14 @@ export class Pavement {
         }
     }
   }
-  clear(p: Vec2) {
+  clear(p: Vec2, floor?: number) {
     const objects = this.grid.get(key(Math.floor(p.x / 4), Math.floor(p.z / 4)))
     if (objects) for (const o of objects) if ((p.x - o.x) ** 2 + (p.z - o.z) ** 2 < (o.r + 0.29) ** 2) return false
+    if (this.rails?.contains(p, floor ?? walkHeight(p.x,p.z))) return false
     return isWalkable(p, 0.29)
   }
   canStep(p: Vec2, y: number) {
-    return this.clear(p) && Math.abs(walkHeight(p.x, p.z, y) - y) < 0.48
+    return this.clear(p,y) && Math.abs(walkHeight(p.x, p.z, y) - y) < 0.48
   }
   // 禁止隔著建築與牆角交談；校園地形落差另由呼叫端檢查。
   sight(a: Vec2, b: Vec2) {

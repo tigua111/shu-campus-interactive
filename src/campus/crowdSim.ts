@@ -422,7 +422,7 @@ export class CrowdSim {
       next.x = p.x + Math.sin(theta) * step
       next.z = p.z + Math.cos(theta) * step
       if ((d < 1.25 && !pass(viewer, 0.75)) || close.some((o) => !pass(o.pos, 0.62))) continue
-      if (!runner && !this.pavement.canStep(next, w.y)) continue
+      if (runner ? this.pavement.rails?.contains(next, trackY) : !this.pavement.canStep(next, w.y)) continue
       w.yaw = turn(w.yaw, theta, STEP * 4.5)
       w.distance += step
       w.stalled = 0

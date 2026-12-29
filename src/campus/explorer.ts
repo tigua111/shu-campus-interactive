@@ -1,4 +1,5 @@
 import { inWest, westStep } from './westWalk'
+import { worldRails } from './railCollision'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DESTINATION, START, groundHeight, inStairZone, walkHeight, type Vec2 } from './data'
@@ -367,10 +368,15 @@ export class Explorer {
     }
     if (Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.001) {
       const to = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
-      let next = resolveMove(this.pos, to, 0.9, this.obstacles, this.skipLow, this.floorY)
+      const rails = worldRails.get(this.obstacles)
+      // Use the support level, not the jumping camera. Validate again after other
+      // colliders and stair constraints have changed the path of this frame.
+      const target = rails?.move(this.pos, to, this.floorY) ?? to
+      let next = resolveMove(this.pos, target, 0.9, this.obstacles, this.skipLow, this.floorY)
       if (inWest(next.x,next.z) || inWest(this.pos.x,this.pos.z)) next = westStep(this.pos,next,this.floorY)
       if (this.moveFilter) next = this.moveFilter(this.pos, next)
-      this.pos = inStairZone(next.x, next.z) || inStairZone(this.pos.x, this.pos.z) ? this.stepLimit(this.pos, next) : next
+      if (inStairZone(next.x, next.z) || inStairZone(this.pos.x, this.pos.z)) next = this.stepLimit(this.pos, next)
+      this.pos = rails?.move(this.pos, next, this.floorY, false) ?? next
     }
     this.updateVertical(dt)
     this.applyWalkCamera(dt)

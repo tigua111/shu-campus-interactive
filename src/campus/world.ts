@@ -2203,6 +2203,7 @@ export class CampusWorld {
     }
     type Style = 'street' | 'mesh' | 'rail'
     const build = (pts: Vec2[], style: Style) => {
+      const railSpans: import('./railCollision').Rail[] = []
       const parts = new Map<THREE.Material, THREE.BufferGeometry[]>()
       const put = (mat: THREE.Material, geo: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number) => {
         geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1)))
@@ -2231,8 +2232,10 @@ export class CampusWorld {
           const mx = (p.x + q.x) / 2
           const mz = (p.z + q.z) / 2
           const yaw = Math.atan2(-(q.z - p.z), q.x - p.x)
-          const y0 = Math.min(groundHeight(p.x, p.z), groundHeight(q.x, q.z))
-          const y1 = Math.max(groundHeight(p.x, p.z), groundHeight(q.x, q.z))
+          const py = groundHeight(p.x, p.z)
+          const qy = groundHeight(q.x, q.z)
+          const y0 = Math.min(py, qy)
+          const y1 = Math.max(py, qy)
           let top = y0
           if (wallH) {
             // 磚牆往下埋到坡面較低處，避免斜坡上懸空
@@ -2246,13 +2249,12 @@ export class CampusWorld {
           if (style !== 'mesh') put(M.metal, new THREE.BoxGeometry(len, 0.05, 0.05), mx, top + 0.08, mz, yaw)
           put(M.metal, new THREE.BoxGeometry(0.08, railH + (wallH ? 0 : 0.3), 0.08), p.x, top + railH / 2 - (wallH ? 0 : 0.15), p.z, 0)
           if (k === n - 1 && i === pts.length - 1) put(M.metal, new THREE.BoxGeometry(0.08, railH, 0.08), q.x, top + railH / 2, q.z, 0)
+          railSpans.push([p.x, py + 1, p.z, q.x, qy + 1, q.z, wallH ? 0.21 : 0.04])
         }
-        // 阻擋行走：每 0.7 m 一個碰撞點
-        const m = Math.max(1, Math.ceil(L / 0.7))
-        for (let k = 0; k <= m; k++) this.obstacles.push({ x: a.x + ((b.x - a.x) * k) / m, z: a.z + ((b.z - a.z) * k) / m, r: 0.3 })
       }
       for (const [mat, geos] of parts) {
         const mesh = new THREE.Mesh(mergeGeometries(geos), mat)
+        mesh.userData.railSpans = railSpans
         mesh.castShadow = mat !== M.chain && mat !== M.pickets
         mesh.receiveShadow = true
         this.scene.add(mesh)
