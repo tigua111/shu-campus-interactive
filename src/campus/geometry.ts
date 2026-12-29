@@ -1,4 +1,5 @@
-import { floorAt, inWest } from './westWalk'
+import { entryFloor } from './eastRepairs'
+import { floorAt, inWest, westEnabled } from './westWalk'
 import { slidePlaza } from './plazaWalk'
 import { AREAS, BOUNDS, BUILDINGS, NEIGHBORS, PATHS, bankWeight, groundHeight, inStairZone, stairPartAt, terrainBaseHeight, type Box, type Vec2 } from './data'
 
@@ -157,7 +158,9 @@ const NOWALK_BOXES = AREAS.filter(a => a.noWalk).map(a => ({ a, box: boxOf(a.pts
 const PATH_BOXES = PATHS.map(p => ({ p, box: boxOf(p.pts) }))
 
 /** 位於鋪面區域或步道範圍內（不考慮建物） */
+function onEntry(p:Vec2) { return westEnabled && entryFloor(p.x,p.z)!==undefined }
 export function onPaved(p: Vec2): boolean {
+  if (onEntry(p)) return true
   if (inWest(p.x,p.z)) return floorAt(p.x,p.z) !== undefined
   // 大禮堂樓梯、2F 平台與天橋（高度由 walkHeight 處理）
   if (inStairZone(p.x, p.z) && stairPartAt(p.x, p.z)) return true
@@ -217,6 +220,7 @@ export function pathAt(p: Vec2): (typeof PATHS)[number] | null {
 }
 
 export function insideSolid(p: Vec2, pad = 0): boolean {
+  if (onEntry(p)) return false
   if (inWest(p.x,p.z)) return floorAt(p.x,p.z) === undefined
   for (const s of solidsNear(p, pad)) {
     if (pointInPolygon(p, s.pts)) return true
@@ -252,7 +256,7 @@ export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[
   const solve = (p: Vec2): Vec2 | null => {
     let q = p
     for (let iter = 0; iter < 3; iter++) {
-      if (!inWest(q.x,q.z)) for (const s of solidsNear(q, radius + 0.5)) q = pushOutOfPolygon(q, s.pts, radius)
+      if (!onEntry(q) && !inWest(q.x,q.z,floor)) for (const s of solidsNear(q, radius + 0.5)) q = pushOutOfPolygon(q, s.pts, radius)
       for (const o of near) {
         const rr = o.h !== undefined ? Math.min(radius, LOW_BODY_R) : radius
         const dx = q.x - o.x
@@ -264,12 +268,13 @@ export function resolveMove(from: Vec2, to: Vec2, radius = 0.4, extra: Obstacle[
       }
     }
     if (Math.hypot(q.x - p.x, q.z - p.z) > 2.5) return null
-    if (floor !== undefined && inWest(q.x,q.z)) return floorAt(q.x, q.z, floor) !== undefined ? q : null
+    if (floor!==undefined && (onEntry(from)||onEntry(q)) && Math.abs((entryFloor(q.x,q.z)??groundHeight(q.x,q.z))-floor)>.48) return null
+    if (floor !== undefined && inWest(q.x,q.z,floor)) return floorAt(q.x, q.z, floor) !== undefined ? q : null
     return (onPaved(q) || onOpenGround(q)) && !insideSolid(q) ? q : null
   }
   const direct = solve(to)
   if (direct) return direct
-  if (floor !== undefined && inWest(from.x,from.z)) {
+  if (floor !== undefined && inWest(from.x,from.z,floor)) {
     const slide = slidePlaza(from,to,floor)
     if (slide && Math.abs((floorAt(slide.x,slide.z,floor) ?? -1)-floor)<.62) {
       const next = solve(slide)

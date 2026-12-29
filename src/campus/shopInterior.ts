@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { SHOP_X, SHOP_Z, SHOP_Y, COS, SIN, shopLocal } from './shopWalk'
 import { trimShopHedges } from './shopHedges'
+import { addShopDisplays } from './shopDisplay'
 
 export function finishShops(scene: THREE.Scene) {
+  scene.getObjectByName('shop:interiors')?.removeFromParent()
   trimShopHedges(scene)
   const apron = scene.getObjectByName('SHOPS/p_shops2/8') as THREE.Mesh | undefined
   if (apron) {
@@ -69,4 +71,5 @@ export function finishShops(scene: THREE.Scene) {
   box('register',4.73,1.43,-3.03,0.055,0.236,0.37,0x252426).rotation.z = -0.11
   box('display',4.763,1.43,-3.03,0.012,0.197,0.33,0x365955).rotation.z = -0.11
   box('tray',4.87,1.197,-3.88,0.29,0.037,0.44,0x62332a)
+  addShopDisplays(scene)
 }

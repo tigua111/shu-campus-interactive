@@ -25,7 +25,9 @@ function flight(f:typeof middle,pos:number) {
 function onLibraryBridge(x:number,z:number) {
   const dx=x+111.253, dz=z+46.677
   const along=.475675*dx+.879621*dz, across=.879621*dx-.475675*dz
-  return along>=-3.79 && along<=14.10 && across>=0 && across<=1.76
+  // The bridge continues onto the red mat in front of the black library door.
+  if (along < -3.79) return along >= -5.28 && across >= -.19 && across <= 1.32
+  return along<=14.10 && across>=0 && across<=1.76
 }
 
 export function librarySideFloor(x:number,z:number,feet?:number):number|undefined {

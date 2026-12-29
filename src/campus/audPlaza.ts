@@ -1,7 +1,7 @@
 /**
  * 大禮堂周邊重作（2026-10-10 使用者地面影片 VID_20261005_115341_000–008，配合 DJI_0052_059 空拍對位 w059.jpg）：
  * - 大禮堂西牆前：正面雙跑大樓梯 → 2F 入口平台（方柱門廊、雨遮、直書「大禮堂」）；
- *   西北角側樓梯（由西往東爬升）→ 平台 → 跨過沿西牆北行穿越通道的天橋 → 2F 側門，上方大型懸挑雨遮；
+ *   西北角保留廣場通道，北面使用實景模型的雙向樓梯；
  *   花台與圓錐羅漢松、洋紅色 SHU 立體字、校園地圖看板、紫色直式布條、沿立面的長截水溝。
  * - 大禮堂立面：土黃色勒腳（水平分割溝）、勒腳上方橫向高窗帶、灰色牆角。
  * - 學校廣場：紅色菱格方塊＋灰色連鎖磚帶的鋪面。
@@ -13,7 +13,7 @@ import * as THREE from 'three'
 import { crownGeometry, plantMaterial, treeStem } from './foliage'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js'
-import { AREAS, AUD_2F, AUD_WALL_X, BACK_GATE, STAGE, STAIR_PARTS, audBase, groundHeight, stairH0, type Building, type Vec2 } from './data'
+import { AREAS, AUD_2F, AUD_WALL_X, BACK_GATE, STAGE, audBase, groundHeight, type Building, type Vec2 } from './data'
 import type { Obstacle } from './geometry'
 import { PLAZA_SURVEY } from './plazaSurvey'
 import { signTexture } from './textures'
@@ -547,51 +547,6 @@ export function addAuditoriumFront(ctx: PlazaCtx): void {
     // 平台外緣碰撞（地面層由步行高差規則擋住；此處只擋白色矮牆）
     pushLine({ x: 98.5, z: -26.0 }, { x: 98.5, z: -4.3 }, 0.25)
     pushLine({ x: 98.5, z: -4.3 }, { x: 102.4, z: -4.3 }, 0.25)
-  })
-
-  ctx.capture('obj:aud-side-stair', '大禮堂西北角側樓梯與天橋', () => {
-    const m = M()
-    const top = y0 + H
-    const b = new Batch()
-    // 樓梯腳的廣場比正面大樓梯腳略高：起點取實地高度，級數依 0.16 m 級高換算
-    const sh0 = stairH0(STAIR_PARTS.find(s => s.id === 'side-flight')!)
-    const nSide = Math.max(4, Math.round((H - sh0) / 0.1615))
-    steps(b, m.step, m.nose, 'x', 88.4, 95.9, -49.4, -45.6, y0 + sh0, top, nSide, yb)
-    // 平台（下方為實心量體，東面朝通道為黑色百葉門）
-    b.box(m.grayWall, 95.9, 100.0, yb, top, -49.4, -41.8, 1.2)
-    b.box(m.louver, 100.0, 100.04, y0, y0 + 2.3, -48.6, -47.0, 1)
-    b.box(m.louver, 100.0, 100.04, y0, y0 + 2.3, -46.6, -45.0, 1)
-    // 天橋（下方通道淨高約 3.6 m）
-    b.box(m.slab, 100.0, W, top - 0.6, top, -44.5, -41.8)
-    b.under(100.0, W, -44.5, -41.8, top - 0.6)
-    // 矮牆：樓梯兩側（斜頂）、平台西／北／東、天橋兩側
-    const rise: [number, number][] = [[88.4, y0 + sh0 + 1.05], [95.9, top + 1.05]]
-    sideWall(b, m.grayWall, 'x', -45.6, 0.4, [...rise, [96.3, top + 1.05]], yb)
-    sideWall(b, m.grayWall, 'x', -49.8, 0.4, [...rise, [100.0, top + 1.05]], yb)
-    b.box(m.grayWall, 95.9, 96.3, top, top + 1.05, -45.2, -41.8, 1.2)
-    b.box(m.grayWall, 95.9, 100.0, top, top + 1.05, -42.1, -41.8, 1.2)
-    b.box(m.grayWall, 99.7, 100.0, top, top + 1.05, -49.4, -44.5, 1.2)
-    b.box(m.grayWall, 100.0, W, top - 0.6, top + 1.05, -42.1, -41.8, 1.2)
-    b.box(m.grayWall, 100.0, W, top - 0.6, top + 1.05, -44.5, -44.2, 1.2)
-    // 不鏽鋼扶手（樓梯中線）
-    for (let x = 88.6; x <= 95.8; x += 1.2) {
-      const h = y0 + sh0 + ((x - 88.4) / 7.5) * (H - sh0)
-      b.rod(m.steel, new THREE.Vector3(x, h, -47.5), new THREE.Vector3(x, h + 0.95, -47.5), 0.03)
-    }
-    b.rod(m.steel, new THREE.Vector3(88.5, y0 + sh0 + 1.0, -47.5), new THREE.Vector3(95.9, top + 0.95, -47.5), 0.035)
-    // 2F 側門＋大型懸挑雨遮
-    b.box(lam(0xffffff, { map: doorTexture(2) }), W - 0.12, W - 0.02, top, top + 2.6, -44.0, -42.3)
-    b.box(m.slab, 98.6, W, top + 4.4, top + 5.1, -46.4, -40.4)
-    b.under(98.6, W, -46.4, -40.4, top + 4.4)
-    b.box(m.white, 98.6, W, top + 4.2, top + 5.1, -40.6, -40.4)
-    b.box(m.white, 98.6, 98.8, top + 4.2, top + 5.1, -46.4, -40.4)
-    b.flush(ctx.scene)
-    // 碰撞：沿矮牆（天橋兩側不放，避免擋住下方通道）
-    pushLine({ x: 88.4, z: -45.4 }, { x: 96.1, z: -45.4 }, 0.2)
-    pushLine({ x: 88.4, z: -49.6 }, { x: 100.0, z: -49.6 }, 0.2)
-    pushLine({ x: 96.1, z: -45.2 }, { x: 96.1, z: -41.95 }, 0.2)
-    pushLine({ x: 96.1, z: -41.95 }, { x: 99.85, z: -41.95 }, 0.2)
-    pushLine({ x: 99.85, z: -49.4 }, { x: 99.85, z: -44.6 }, 0.2)
   })
 
   ctx.capture('obj:aud-planter', '大禮堂西牆花台與羅漢松', () => {

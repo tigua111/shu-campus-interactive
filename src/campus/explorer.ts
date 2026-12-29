@@ -1,3 +1,4 @@
+import { accessStep, type Blocker, type IndoorWalk, type Landing } from './accessWalk'
 import { inWest, westStep } from './westWalk'
 import { worldRails } from './railCollision'
 import * as THREE from 'three'
@@ -82,6 +83,8 @@ export class Explorer {
   private fovBase = 0
   /** 移動過濾器：可逐步限制移動範圍（保留給擴充使用） */
   moveFilter: ((from: Vec2, to: Vec2) => Vec2) | null = null
+  room?: IndoorWalk
+  accessBlocked?: Blocker
   private eyeY = groundHeight(START.pos.x, START.pos.z) + EYE
   /** 目前站立高度（樓梯／天橋分層用） */
   private floorY = groundHeight(START.pos.x, START.pos.z)
@@ -199,7 +202,7 @@ export class Explorer {
   /** 跳躍（空白鍵／手機「跳」按鈕）。俯瞰與電影導覽中不作用；已在空中則忽略。 */
   jump(): boolean {
     if (this.locked || this.mode !== 'walk') return false
-    if (this.air) return false
+    if (this.air || this.room) return false
     this.jumpQueued = true
     return true
   }
@@ -285,6 +288,21 @@ export class Explorer {
     this.events.modeChange(this.mode)
   }
 
+  /** A door or lift has an explicit level: never infer it from a stacked XZ grid. */
+  arriveAt(p: Landing, room?: IndoorWalk): void {
+    this.room = room
+    this.pos = { x: p.x, z: p.z }
+    this.yaw = p.yaw
+    this.pitch = 0
+    this.land(false)
+    this.keys.clear()
+    this.setTouchMove(0, 0)
+    this.vel = { x: 0, z: 0 }
+    this.floorY = p.y
+    this.eyeY = p.y + EYE
+    this.applyWalkCamera()
+  }
+
   teleport(p: Vec2, look?: Vec2): void {
     this.pos = { ...p }
     if (look) this.yaw = Math.atan2(-(look.x - p.x), -(look.z - p.z))
@@ -368,17 +386,22 @@ export class Explorer {
     }
     if (Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.001) {
       const to = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
-      const rails = worldRails.get(this.obstacles)
-      // Use the support level, not the jumping camera. Validate again after other
-      // colliders and stair constraints have changed the path of this frame.
-      const target = rails?.move(this.pos, to, this.floorY) ?? to
-      let next = resolveMove(this.pos, target, 0.9, this.obstacles, this.skipLow, this.floorY)
-      if (inWest(next.x,next.z) || inWest(this.pos.x,this.pos.z)) next = westStep(this.pos,next,this.floorY)
-      if (this.moveFilter) next = this.moveFilter(this.pos, next)
-      if (inStairZone(next.x, next.z) || inStairZone(this.pos.x, this.pos.z)) next = this.stepLimit(this.pos, next)
-      this.pos = rails?.move(this.pos, next, this.floorY, false) ?? next
+      if (this.room) {
+        this.pos = accessStep(this.pos, to, this.floorY, this.room.blocked, this.room)
+      } else {
+        const rails = worldRails.get(this.obstacles)
+        // Use the support level, not the jumping camera. Validate again after other
+        // colliders and stair constraints have changed the path of this frame.
+        const target = rails?.move(this.pos, to, this.floorY) ?? to
+        let next = resolveMove(this.pos, target, 0.9, this.obstacles, this.skipLow, this.floorY)
+        if (inWest(next.x,next.z,this.floorY) || inWest(this.pos.x,this.pos.z,this.floorY)) next = westStep(this.pos,next,this.floorY)
+        if (this.moveFilter) next = this.moveFilter(this.pos, next)
+        if (inStairZone(next.x, next.z) || inStairZone(this.pos.x, this.pos.z)) next = this.stepLimit(this.pos, next)
+        next = rails?.move(this.pos, next, this.floorY, false) ?? next
+        this.pos = this.accessBlocked ? accessStep(this.pos, next, this.floorY, this.accessBlocked) : next
+      }
     }
-    this.updateVertical(dt)
+    if (!this.room) this.updateVertical(dt)
     this.applyWalkCamera(dt)
     this.checkArrival()
   }
@@ -572,7 +595,9 @@ export class Explorer {
     if (this.air) {
       this.eyeY = this.feetY + EYE
     } else {
-      this.floorY = walkHeight(this.pos.x, this.pos.z, this.floorY)
+      this.floorY = this.room
+        ? this.room.surface(this.pos.x, this.pos.z, this.floorY) ?? this.floorY
+        : walkHeight(this.pos.x, this.pos.z, this.floorY)
       const target = this.floorY + this.perch + EYE
       this.eyeY += (target - this.eyeY) * (1 - Math.exp(-dt * 10))
     }

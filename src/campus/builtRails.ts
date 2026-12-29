@@ -27,7 +27,6 @@ import {
   groundHeight,
   shiftDorm,
   stairBase,
-  stairH0,
   splitPoint,
 } from './data'
 import { distToPolyline } from './geometry'
@@ -93,19 +92,6 @@ function auditoriumRails(out: Rail[]): void {
   // The generated stair-side walls are the walkable-edge guardrails, not air walls.
   for (const x of [98.5, 104.45])
     add(out, { x, z: -34.6 }, mainWallTop(-34.6), { x, z: -26 }, mainWallTop(-26), x === 98.5 ? 0.2 : 0.15)
-
-  const side = STAIR_PARTS.find(s => s.id === 'side-flight')!
-  const sh0 = stairH0(side)
-  add(out, { x: 88.5, z: -47.5 }, y0 + sh0 + 1.035, { x: 95.9, z: -47.5 }, y0 + h + 0.985, 0.035)
-  const sideWallTop = (x: number) => y0 + sh0 + 1.05 + ((x - 88.4) / 7.5) * (h - sh0)
-  add(out, { x: 88.4, z: -45.4 }, sideWallTop(88.4), { x: 96.3, z: -45.4 }, sideWallTop(96.3), 0.2)
-  add(out, { x: 88.4, z: -49.6 }, sideWallTop(88.4), { x: 100, z: -49.6 }, sideWallTop(100), 0.2)
-  const platformTop = y0 + h + 1.05
-  add(out, { x: 96.1, z: -45.0 }, platformTop, { x: 96.1, z: -41.8 }, platformTop, 0.2)
-  add(out, { x: 95.9, z: -41.95 }, platformTop, { x: 100, z: -41.95 }, platformTop, 0.15)
-  add(out, { x: 99.85, z: -49.4 }, platformTop, { x: 99.85, z: -44.5 }, platformTop, 0.15)
-  add(out, { x: 100.15, z: -41.95 }, platformTop, { x: 104.45, z: -41.95 }, platformTop, 0.15)
-  add(out, { x: 100.15, z: -44.35 }, platformTop, { x: 104.45, z: -44.35 }, platformTop, 0.15)
 }
 
 function tunnelFloor(s: number): number {

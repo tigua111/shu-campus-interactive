@@ -1,3 +1,6 @@
+import { finishEastRepairs } from './eastRepairs'
+import { finishCampusLifts } from './campusLifts'
+import { finishLibrarySix, setLibraryInside } from './librarySix'
 import { restoreColumns } from './mobileGeometry'
 import { shewoColors } from './shewoColors'
 import { audRails, fitAudWay } from './audWay'
@@ -210,7 +213,11 @@ export async function installSurvey(world: CampusWorld, mobile = false) {
     fitFacadeSigns(world.scene)
     moveStairLamp(world.scene)
     finishWestForest(world.scene)
+    finishLibrarySix(world)
+    setLibraryInside(false)
+    finishCampusLifts(world)
   }
+  if (status.east) finishEastRepairs(world.scene.getObjectByName('survey:east') as THREE.Group, world)
   const rails = builtRails(world.scene)
   if (status.east) rails.push(...audRails)
   for (const key of Object.keys(surveyRails) as Key[]) if (status[key]) rails.push(...surveyRails[key])

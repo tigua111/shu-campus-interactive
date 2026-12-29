@@ -1,3 +1,4 @@
+import { liftFloor } from './campusLifts'
 import { adminFloor } from './adminAccess'
 import { librarySideFloor } from './libraryRoute'
 import { lowerShop, shopLocal } from './shopWalk'
@@ -17,9 +18,11 @@ const line = (nodes:number[][]) => nodes.map(([x,z]) => fromWest(x,z))
 export const shopWalk = line([[-6.31,-1.35],[-1,-6],[5,-11],[16,-17],[28,-23.5],[37,-28.5],[44.6,-32.3],[54,-37],[65,-41.5],[72,-46],[80,-53.4],[88,-57.5],[96,-60],[105,-61.1],[116,-64.6],[125,-65.6],[130,-65.6],[134.6,-65.4],[134.6,-62],[137,-58],[138,-55.2]])
 export const libraryWalk = line([[5,-11],[7,-16],[14,-23],[24,-32.5],[34,-35.9],[43,-40.7],[49,-43.95],[52,-46.5],[54.6,-50.3],[55.7,-53.2],[59.6,-57.1],[61.1,-57.4],[64.7,-61],[64.7,-62.8],[64,-64.9],[62.8,-66.7],[59.3,-70.3],[59.3,-71.5],[59.63,-72.37],[60.25,-73.45],[61,-75],[62.2,-79.9],[60.3,-83.6],[59.7,-84.7],[58.4,-84.04],[57.16,-83.38],[55.9,-82.8],[54.9,-85.2],[56,-85.68],[59.73,-87.71],[60.6,-88.22],[59.4,-90.5],[58.48,-90],[54.72,-87.96],[53.8,-87.46],[52.56,-90.65],[53.47,-91.15],[56.55,-92.82],[57.4,-94.1]])
 export const studioWalk = line([[96,-60],[95.7,-61.7],[93,-66.5],[90.84,-70.66]])
-export const oldWalks = new Set(['ramp-1','ramp-2','lib-steps-1','lib-steps-2','lib-steps-3','lib-path','plaza-link','dorm-walk','to-broadcast','statue-back'])
-export function inWest(x:number,z:number) {
+export const oldWalks = new Set(['ramp-1','ramp-2','lib-steps-1','lib-steps-2','lib-steps-3','lib-path','plaza-link','dorm-walk','to-broadcast','statue-back','c-steps-1','c-steps-2'])
+export function inWest(x:number,z:number,feet?:number) {
   if (!westEnabled || x < -182 || x > -30.6 || z < -59.9 || z > 44.9) return false
+  // Only the elevated gallery belongs to the surveyed walk, not the road below.
+  if (feet!==undefined && Math.abs(feet-36.5)<1.25 && x> -150 && x< -118 && z>17 && z<35) return true
   const a=x+172, b=z-40
   if ((a+6.7)*.75-(b+1.4)*.66 < 0 || a < -9 || b > 4) return false
   if (a > 126 && b < -69) return false
@@ -27,7 +30,9 @@ export function inWest(x:number,z:number) {
   return b < 2 && (a < 10 || b < Math.max(-42,-.56*a-2) || (a>84 && b<-40))
 }
 export function floorAt(x:number,z:number,feet?:number):number|undefined {
-  if (!inWest(x,z)) return undefined
+  if (!inWest(x,z,feet)) return undefined
+  const station = liftFloor(x,z,feet)
+  if (station !== undefined) return station
   const admin = adminFloor(x,z,feet)
   if (admin !== undefined) return admin ?? undefined
   const side = librarySideFloor(x,z,feet)
@@ -74,7 +79,7 @@ export function underlay(x:number,z:number,base:number) {
   return base
 }
 export function westStep(from:Vec2,to:Vec2,y:number) {
-  const valid=(p:Vec2) => !inWest(p.x,p.z) || Math.abs((floorAt(p.x,p.z,y)??-1)-y)<.62
+  const valid=(p:Vec2) => !inWest(p.x,p.z,y) || Math.abs((floorAt(p.x,p.z,y)??-1)-y)<.62
   if (valid(to)) return to
   const a={x:to.x,z:from.z}, b={x:from.x,z:to.z}
   return valid(a)?a:valid(b)?b:from

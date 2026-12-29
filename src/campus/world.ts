@@ -1047,6 +1047,20 @@ export class CampusWorld {
       paving.receiveShadow = true
       this.scene.add(paving)
     }
+    if (westEnabled) {
+      // Tie the fronts of the two measured flights into the surrounding brick paths.
+      const aprons = [
+        [[272.2,-10.2],[277.15,-10.8],[282,-8.7],[285,-6.35],[288.05,-3.77],[289,1.7],[288.36,9.21],[286,11.32],[282.65,11.86],[277.22,11.3],[274,11.7],[272.2,8.5]],
+        [[109.6,-50.65],[138,-50.65],[142.6,-49.35],[144.4,-39.75],[137.2,-39.35],[134.2,-41.15],[125,-42.7],[109.6,-44]],
+      ]
+      for (const [i,ring] of aprons.entries()) {
+        const g=this.drapePoly(ring.map(([x,z])=>({x,z})),.095,1.15,3.6)
+        const paving=new THREE.Mesh(g,paveCampus(g))
+        paving.name=i===0?'communication:apron':'hall:north-apron'
+        paving.receiveShadow=true
+        this.scene.add(paving)
+      }
+    }
     // 階梯：每 0.8 公尺一道踏面線
     const stripe = new THREE.MeshBasicMaterial({ color: 0x9d958a })
     for (const p of PATHS.filter(x => x.kind === 'steps' && (!westEnabled || !oldWalks.has(x.id)))) {

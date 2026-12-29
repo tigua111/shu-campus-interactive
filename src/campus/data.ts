@@ -1,3 +1,4 @@
+import { entryFloor } from './eastRepairs'
 import { northFloor } from './audSteps'
 import { landingHeight, layout, routes, streetIndex, streetsForMap } from './managementWay'
 import { audBase as audWayBase, audFloor, audOutline, audSolids } from './audWay'
@@ -390,7 +391,7 @@ if (westEnabled) {
   const hall = BUILDINGS.find(b => b.id === 'A')!
   for (const [x,z,x1,z1] of audSolids) hall.ground.push([{x,z},{x:x1,z},{x:x1,z:z1},{x,z:z1}])
 }
-// 大禮堂西牆前（截水溝以東）：花台、SHU 字、樓梯腳與側樓梯下穿越通道的紅灰磚鋪面
+// 大禮堂西牆前（截水溝以東）：花台、SHU 字、樓梯腳與廣場通道的紅灰磚鋪面
 AREAS.push({ id: 'aud-front', kind: 'plaza', pts: [{ x: 96.6, z: -50 }, { x: 104.6, z: -50 }, { x: 104.6, z: -4 }, { x: 96.6, z: -4 }] })
 // 大禮堂北側步道與 aud-apron 缺角之間有約 4 cm 細縫（隧道拉直後主動線取樣點恰落在縫上）：步道加寬 0.4 m 補平
 for (const p of PATHS) if (p.id === 'aud-north') p.w = Math.max(p.w, 4.4)
@@ -462,7 +463,7 @@ export const ROUTE: Vec2[] = (() => {
     { x: a.x - n.x * 6, z: a.z - n.z * 6 },
   ]
   const out = [...head, ...TUNNEL.pts.map(p => ({ ...p })), ...raw.slice(iExit + 1)]
-  // 2026-10-10：學校廣場 → 大禮堂北側改走側樓梯平台南緣，再沿西牆穿過天橋下的通道（原本斜穿樓梯位置）
+  // 沿用廣場白色箭頭的路線，從西牆轉至北側通道。
   const iAud = out.findIndex(p => Math.abs(p.x - 103) < 1.5 && Math.abs(p.z + 51.5) < 1.5)
   if (iAud > 0) out.splice(iAud, 0, { x: 96.5, z: -40.6 }, { x: 102.3, z: -40.6 }, { x: 102.3, z: -48.6 })
   if (westEnabled) {
@@ -928,7 +929,7 @@ export function groundHeight(x: number, z: number): number {
   return floorAt(x,z) ?? audFloor(x,z) ?? deckHeight(x, z, terrainBaseHeight(x, z))
 }
 
-// ─── 大禮堂西側樓梯、2F 入口平台與側門天橋（2026-10-10 地面影片 VID_20261005_115341_000–004）──────
+// ─── 大禮堂西側樓梯與 2F 入口平台（2026-10-10 地面影片 VID_20261005_115341_000–004）──────
 // 軸向對齊的矩形，高度（相對 AUD_BASE）沿 axis 由 h0（x0 或 z0 端）線性變到 h1（x1 或 z1 端）；
 // 畫面上是 0.16 m 的踏階，步行以斜面近似。over＝跨在通道上的天橋：下方另有可走地面，依目前所在高度決定上下層。
 // 2026-11-02 校門口：frame 讓矩形可沿任意方向（新聞大樓、世界大樓的臨街面）；baseAt 為各組樓梯自己的高度基準。
@@ -1056,10 +1057,6 @@ export const STAIR_PARTS: StairPart[] = [
   { id: 'main-2', x0: 98.7, x1: 104.3, z0: -29.6, z1: -26.0, axis: 'z', h0: AUD_2F / 2, h1: AUD_2F },
   // 2F 入口平台（門廊、方柱、雨遮）
   { id: 'terrace', x0: 98.3, x1: AUD_WALL_X, z0: -26.0, z1: -4.1, axis: 'z', h0: AUD_2F, h1: AUD_2F },
-  // 西北角側樓梯：由西往東爬升 → 平台 → 跨過沿西牆北行通道的天橋 → 2F 側門
-  { id: 'side-flight', x0: 88.4, x1: 95.9, z0: -49.4, z1: -45.6, axis: 'x', h0: 0, h1: AUD_2F, foot: { x: 88.4, z: -47.5 } },
-  { id: 'side-landing', x0: 95.9, x1: 100.0, z0: -49.4, z1: -41.8, axis: 'x', h0: AUD_2F, h1: AUD_2F },
-  { id: 'side-bridge', x0: 100.0, x1: AUD_WALL_X, z0: -44.5, z1: -41.8, axis: 'x', h0: AUD_2F, h1: AUD_2F, over: true },
   // ── 前校門西側樓梯（14536、14568、14765、14775、2026-11-04 街景）：位在新聞大樓東凸塊與校門西翼之間的內凹處、斜坡之後
   // 校門西翼旁 5 階混凝土短梯朝南下到廣場 → 小平台 → 一跑貼背牆的實心混凝土直跑梯往西爬到樓梯塔東面門前（頂高對齊 J 後階頂）
   { id: 'gs-1', frame: GATE_UF, baseAt: GS_BASE, x0: GSR.s0, x1: GSR.s1, z0: GSR.sFoot, z1: GSR.front, axis: 'z', h0: 0, h1: 0.875 },
@@ -1137,6 +1134,10 @@ function partHeight(s: StairPart, x: number, z: number): number {
  * 天橋下的通道有上下兩層，cur（目前站立高度）較接近哪一層就站在哪一層；未給 cur 時取地面層。
  */
 export function walkHeight(x: number, z: number, cur?: number): number {
+  if (westEnabled && x>269 && x<286) {
+    const entry=entryFloor(x,z)
+    if (entry!==undefined) return entry
+  }
   if (westEnabled && z< -44.49 && x>101 && x<140) {
     const north=northFloor(x,z,cur)
     if (north!==undefined) return north

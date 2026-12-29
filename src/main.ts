@@ -1,4 +1,6 @@
+import { mobileBatches } from './campus/mobileBatches'
 import './styles/main.css'
+import { CampusAccess } from './ui/campusAccess'
 import * as THREE from 'three'
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { START, walkHeight } from './campus/data'
@@ -72,6 +74,7 @@ async function boot(): Promise<void> {
   // 手機步行：天空跟著攝影機，讓它在短視距內仍完整包住視野。
   const sky = coarse ? world.scene.children.find(o => o instanceof THREE.Mesh && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius >= 1000) : undefined
   const mobileCull = coarse ? mobileCuller(world.scene) : null
+  const batches = coarse ? mobileBatches(world.scene) : null
   const walkingFog = new THREE.Fog(0xcbdce6, 76, 142)
   const wideFog = world.scene.fog
   // 陰影貼圖：手機減半；選 2K／4K 畫質時加倍，近看陰影邊緣才不會鋸齒
@@ -112,9 +115,11 @@ async function boot(): Promise<void> {
   let cinema: CinemaTour | undefined
   /** 設定面板（畫質、幀率、導覽配樂） */
   let panel: SettingsPanel | undefined
+  let visits: CampusAccess | undefined
   let story: Story | undefined
   const setMode = (mode: Mode) => {
     if (story?.blocking) return
+    if (mode !== 'walk') visits?.leave()
     if (cinema?.active) {
       // 導覽中選其他模式＝退出導覽並切過去；再選一次自動導覽＝退出回到原本模式
       if (cinema.playing) cinema.exit(mode === 'tour' ? 'back' : mode)
@@ -148,6 +153,7 @@ async function boot(): Promise<void> {
    * 載入後由 takeResume() 還原，並重新打開設定面板。
    */
   const switchLang = (l: Lang) => {
+    visits?.leave()
     const started = document.body.classList.contains('is-running')
     const snap = cinema?.active ? cinema.returnSnapshot : explorer.snapshot()
     saveLang(l)
@@ -164,6 +170,7 @@ async function boot(): Promise<void> {
     mode: setMode,
     landmark: (l: Landmark) => {
       if (cinema?.active || story?.blocking) return
+      visits?.leave()
       explorer.goToLandmark(l)
       u.setCaption(l)
     },
@@ -173,6 +180,7 @@ async function boot(): Promise<void> {
         if (cinema.playing) cinema.exit('reset')
         return
       }
+      visits?.leave()
       explorer.resetToStart()
       u.setMode('walk')
     },
@@ -248,7 +256,7 @@ async function boot(): Promise<void> {
 
   const minimap = new Minimap(u.minimapCanvas, p => {
     if (story?.blocking || cine.active) return
-    if (!isWalkable(p)) {
+    if (!isWalkable(p) || explorer.accessBlocked?.(p.x, p.z, walkHeight(p.x, p.z), .32)) {
       u.toast(t('那裡無法步行（建築內或校園範圍外）'), 2200)
       return
     }
@@ -257,6 +265,7 @@ async function boot(): Promise<void> {
       return
     }
     if (explorer.mode === 'tour') return
+    visits?.leave()
     explorer.teleport(p)
   })
 
@@ -284,6 +293,7 @@ async function boot(): Promise<void> {
     else if (e.code === 'Digit2') setMode('overview')
     else if (e.code === 'Digit3') setMode('tour')
     else if (e.code === 'KeyR') {
+      visits?.leave()
       explorer.resetToStart()
       u.setMode('walk')
     }
@@ -318,10 +328,18 @@ async function boot(): Promise<void> {
   window.addEventListener('resize', resize)
   // 手機：直向建議橫向、橫向提供全螢幕（iPhone 改說明加入主畫面）
   const mobile = new MobileShell(uiRoot, resize)
-  const paused = () => !u.started || u.modalOpen || setp.open || mobile.rotateOpen || mobile.fsPromptOpen
-  story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active)
+  const paused = (): boolean => !!visits?.inCabin || !u.started || u.modalOpen || setp.open || mobile.rotateOpen || mobile.fsPromptOpen
+  if (world.scene.userData.survey?.west) {
+    visits = new CampusAccess(explorer, () => !paused() && !cine.active && !story?.blocking, message => {
+      pipeline.reset()
+      u.setCaption(null)
+      u.setHint('')
+      if (message) u.toast(message, 3100)
+    })
+  }
+  story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active || !!visits?.inside)
 
-  const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
+  const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active || !!visits?.inside)
 
   const surfaces = coarse ? { update: () => {}, stats: { mobile: true } } : applyPBR(world.scene)
   if (pipeline.enabled) {
@@ -409,13 +427,14 @@ async function boot(): Promise<void> {
     cine.update(Math.min(raw, 0.25))
     if (!paused() && !cine.active) {
       explorer.update(dt)
-      story?.update(dt)
+      if (!visits?.inside) story?.update(dt)
     }
-    crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active, paused())
+    visits?.update()
+    crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside, paused() || !!visits?.inside)
     if (mobileCull) {
       const walking = explorer.mode === 'walk' && !cine.active
       const cam = explorer.camera
-      const far = walking ? 148 : 2600
+      const far = !walking ? 2600 : visits?.inCabin ? 6 : visits?.inside ? 58 : 148
       if (cam.far !== far) {
         cam.far = far
         cam.updateProjectionMatrix()
@@ -423,6 +442,7 @@ async function boot(): Promise<void> {
       sky?.scale.setScalar(walking ? 0.1 : 1)
       world.scene.fog = walking ? walkingFog : wideFog
       mobileCull(cam, walking)
+      batches?.(cam,walking)
     }
     if (cine.active) crowd.tour(cine.t)
     world.update(elapsed)
@@ -436,6 +456,10 @@ async function boot(): Promise<void> {
     if (mode === 'overview') world.setShadowFocus(explorer.orbit.target.x, explorer.orbit.target.z, true)
     else world.setShadowFocus(explorer.pos.x, explorer.pos.z, false)
 
+    if (visits?.inside) {
+      pipeline.render(raw, mode)
+      return
+    }
     // 標籤：步行時依距離淡出，俯瞰時全部顯示
     if (++labelTick % (coarse ? 5 : 3) === 0) {
       camPos.copy(explorer.camera.position)
@@ -467,7 +491,7 @@ async function boot(): Promise<void> {
     const v = explorer.viewState()
     if (!coarse || labelTick % 2 === 0) minimap.draw({ x: v.x, z: v.z }, v.yaw, mode === 'overview' ? { x: explorer.orbit.target.x, z: explorer.orbit.target.z } : undefined)
     pipeline.render(raw, mode)
-    labels.render(world.scene, explorer.camera)
+    if (!coarse || mode!=='walk' || labelTick%2===0) labels.render(world.scene, explorer.camera)
   }
 
   // 幀率上限（設定面板 30／60／120）：每個 requestAnimationFrame 都量螢幕更新率，依上限決定要不要畫
@@ -513,7 +537,7 @@ async function boot(): Promise<void> {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, pipeline, surfaces, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, visits, pipeline, surfaces, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {

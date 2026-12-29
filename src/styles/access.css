@@ -1,0 +1,66 @@
+.visit-action, .lift-controls {
+  color: var(--ink);
+  background: var(--paper);
+  font: 650 16px/1.4 var(--tc);
+  border: 1px solid #fff9;
+  box-shadow: var(--shadow);
+  touch-action: manipulation;
+}
+.visit-action:not([hidden]) {
+  position: fixed;
+  z-index: 22;
+  top: 63%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 20px 8px 9px;
+  max-width: 86vw;
+  border-radius: 30px;
+  cursor: pointer;
+}
+.visit-action kbd {
+  background: var(--crimson);
+  border-radius: 50%;
+  font: 700 17px/34px var(--num);
+  color: white;
+  min-width: 34px;
+}
+.visit-inside :is(#labels,.minimap-wrap,.caption,.touch-jump,.where,.hint,.npc-speech),
+.visit-near :is(.npc-greet,.hint), .visit-cabin #ui { visibility: hidden !important; }
+.lift-controls {
+  position: fixed;
+  inset: 0 max(5vw, var(--safe-r)) 0 auto;
+  margin: auto 0;
+  width: min(320px, 90vw);
+  max-height: 90dvh;
+  overflow-y: auto;
+  border-radius: 20px;
+  padding: 23px;
+}
+.lift-controls::backdrop { background: linear-gradient(90deg, #1b0a0d18, #1b0a0d60); }
+.lift-controls header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--crimson); font-size: 14px; }
+.lift-controls header span { color: var(--ink-2); white-space: nowrap; font-size: 13px; }
+.lift-controls h2 { margin: 8px 0 18px; font-size: 23px; }
+.lift-controls section { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+.lift-controls button {
+  color: var(--ink);
+  background: white;
+  padding: 8px 3px;
+  min-height: 51px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: 700 18px var(--num);
+  cursor: pointer;
+}
+.lift-controls button[aria-current=true] { color: white; background: var(--crimson); }
+.lift-controls button:is(:focus-visible,:hover) { outline: 2px solid var(--stone); outline-offset: 1px; }
+.lift-controls .lift-out { width: 100%; font: 650 15px var(--tc); margin-top: 16px; min-height: 44px; background: var(--paper-2); }
+@media (max-height: 440px) {
+  .lift-controls { padding: 15px 19px; }
+  .lift-controls h2 { margin: 4px 0 10px; font-size: 19px; }
+  .lift-controls button { min-height: 44px; }
+  .lift-controls .lift-out { margin-top: 10px; }
+  .visit-action:not([hidden]) { top: 58%; font-size: 14px; }
+}
