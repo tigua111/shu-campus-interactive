@@ -14,8 +14,12 @@
     <meta name="apple-mobile-web-app-title" content="世新漫遊" />
     
     <link rel="preload" href="./fonts/Sora-VF.subset.woff2" as="font" type="font/woff2" crossorigin />
-    <script type="module" crossorigin src="./assets/index-C8dAWpuw.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BObQOmGz.css">
+    <link rel="preload" href="./campus/mobile/west.bin" as="fetch" media="(pointer: coarse)" crossorigin />
+    <link rel="preload" href="./campus/mobile/east.bin" as="fetch" media="(pointer: coarse)" crossorigin />
+    <link rel="preload" href="./campus/mobile/court.bin" as="fetch" media="(pointer: coarse)" crossorigin />
+    <link rel="preload" href="./campus/mobile/audway.bin" as="fetch" media="(pointer: coarse)" crossorigin />
+    <script type="module" crossorigin src="./assets/index-cvkrp_uG.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CqyslTqo.css">
   <!-- manus:game-sharing:start -->
 <title>世新大學・漫遊校園</title>
 <link rel="icon" type="image/png" href="./share/9ac8d54f565301a6c99a6cf5b9139379919249374509f1b2295b3d1d5f8c30ec.png">
@@ -38,6 +42,11 @@
 <!-- manus:game-sharing:end -->
 </head>
   <body data-mode="walk">
+    <div id="boot-screen" role="status" style="position:fixed;inset:0;z-index:9999;background:#fbf6ee;color:#a3122b;display:grid;place-content:center;gap:10px;font-family:system-ui;text-align:center">
+      <strong style="letter-spacing:.1em;font-size:21px">世新大學・漫遊校園</strong>
+      <span style="color:#644e49;font-size:14px">正在載入校園場景…</span>
+      <progress style="accent-color:#a3122b;width:100%;height:5px" aria-label="載入中"></progress>
+    </div>
     <canvas id="game" aria-label="世新大學 3D 校園場景"></canvas>
     <div id="labels"></div>
     <div id="ui"></div>
