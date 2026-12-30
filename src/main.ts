@@ -26,6 +26,7 @@ import { setDepthJitter } from './campus/depthSplit'
 import { FilmGrade } from './campus/filmGrade'
 import { installDaylight } from './campus/daylight'
 import { applyPBR } from './campus/pbrMaterials'
+import { installThinScatter } from './campus/thinScatter'
 import { SettingsPanel } from './ui/settingsPanel'
 import { applyDocumentLang, saveLang, t, type Lang } from './i18n'
 import { reloadWithoutLangParam, saveResume, takeResume } from './i18n/resume'
@@ -89,6 +90,8 @@ async function boot(): Promise<void> {
     const hi = settings.quality === '1440' || settings.quality === '2160'
     const n = hi && renderer.capabilities.maxTextureSize >= 4096 ? 4096 : baseShadow
     const sh = world.sun.shadow
+    // PCF radius is in texels. Preserve the soft edge when using a 4K map.
+    sh.radius = (settings.quality === '720' ? 1.5 : 2.1) * (n / 2048)
     if (sh.mapSize.x === n) return
     sh.mapSize.set(n, n)
     if (sh.map) {
@@ -201,7 +204,7 @@ async function boot(): Promise<void> {
   if (shopStart) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('進入便利商店','进入便利商店','Enter SEVEN SEVEN','コンビニに入る')
   ui = u
   u.setMode('walk')
-  const pipeline = new FilmGrade(renderer, world.scene, explorer.camera, coarse, reduced)
+  const pipeline = new FilmGrade(renderer, world.scene, explorer.camera, coarse, reduced, world.sun)
   cinema = new CinemaTour({
     pipeline,
     world,
@@ -376,6 +379,7 @@ async function boot(): Promise<void> {
   crowd.setVoiceEnabled(settings.voice)
 
   const surfaces = coarse ? { update: () => {}, stats: { mobile: true } } : applyPBR(world.scene)
+  const scatter = pipeline.enabled ? installThinScatter(world.scene, world.sun) : undefined
   const store = world.scene.userData.survey?.west ? new CampusStore(world.scene, explorer, crowd, uiRoot,
     () => paused() || cine.active || !!visits?.inside || !!story?.blocking || !!story?.equipped, () => settings.voice) : undefined
   if (pipeline.enabled) {
@@ -485,6 +489,7 @@ async function boot(): Promise<void> {
     if (cine.active) crowd.tour(cine.t)
     world.update(elapsed)
     surfaces.update()
+    pipeline.enclosed = !!visits?.inside || !!visits?.inCabin
     if (cine.active) {
       // 電影導覽：只畫 3D 畫面（套電影濾鏡），不更新標籤、小地圖與字幕
       cine.render(raw)
@@ -576,7 +581,7 @@ async function boot(): Promise<void> {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, store, visits, pipeline, surfaces, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, store, visits, pipeline, surfaces, scatter, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {

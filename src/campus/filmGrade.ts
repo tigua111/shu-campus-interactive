@@ -4,6 +4,8 @@ import { renderSplit } from './depthSplit'
 import { ActorMotion } from './actorMotion'
 import { FrameHistory, jitterCycle, workingScale } from './frameHistory'
 import { vertex, gather, diffuseGlow, resolve, finish } from './lensShaders'
+import { SunMotes, underShopRoof } from './sunMotes'
+import { PlanarGlass } from './planarGlass'
 
 const target = () =>
   new THREE.WebGLRenderTarget(1, 1, {
@@ -47,6 +49,10 @@ export class FilmGrade {
     glowTex: { value: this.glow.texture },
     historyTex: { value: this.previous.texture },
     motionTex: { value: null as THREE.Texture | null },
+    sunDepth: { value: null as THREE.DepthTexture | null },
+    shafts: { value: false },
+    eyeToSun: { value: new THREE.Matrix4() },
+    sunView: { value: new THREE.Vector3() },
     px: { value: new THREE.Vector2() },
     invFocal: { value: new THREE.Vector2() },
     jitter: { value: new THREE.Vector2() },
@@ -60,10 +66,13 @@ export class FilmGrade {
     aerial: { value: 0 },
     lite: { value: false },
   }
-  private passes = [gather, diffuseGlow, resolve, finish].map(
+  // WebGL validates even conditionally unused shadow samplers on draw. Compile
+  // a no-shadow variant for interiors, low quality and missing depth textures.
+  private passes = [gather, diffuseGlow, resolve, finish, diffuseGlow].map(
     (fragmentShader, i) =>
       new THREE.ShaderMaterial({
-        name: ['Contact', 'Bloom', 'Temporal', 'Display'][i],
+        name: ['Contact', 'Bloom', 'Temporal', 'Display', 'IndoorBloom'][i],
+        defines: i === 4 ? { CAMPUS_INDOOR: 1 } : {},
         uniforms: this.uniforms,
         vertexShader: vertex,
         fragmentShader,
@@ -76,6 +85,9 @@ export class FilmGrade {
   private shadowAge = 0
   private checked = false
   private compact = false
+  private motes?: SunMotes
+  private glass?: PlanarGlass
+  enclosed = false
   enabled: boolean
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -83,6 +95,7 @@ export class FilmGrade {
     private camera: THREE.PerspectiveCamera,
     private coarse: boolean,
     private reduced: boolean,
+    private sun: THREE.DirectionalLight,
   ) {
     this.enabled =
       !coarse && renderer.capabilities.logarithmicDepthBuffer &&
@@ -100,6 +113,9 @@ export class FilmGrade {
       velocity: this.uniforms.hasMotion.value,
       shutter: this.uniforms.shutter.value,
       lite: this.compact,
+      shafts: this.uniforms.shafts.value,
+      pollen: this.motes?.active ? this.motes.count : 0,
+      glass: this.glass?.stats,
       internal: [this.color.width, this.color.height],
     }
   }
@@ -142,6 +158,9 @@ export class FilmGrade {
       } catch (error) {
         this.renderer.setRenderTarget(null)
         this.enabled = false
+        this.motes?.update(0, false)
+        this.glass?.update(this.renderer, this.camera, 0, false)
+        this.uniforms.shafts.value = false
         for (const rt of [this.color, this.previous, this.current, this.fx, this.glow, this.actors]) rt.dispose()
         console.warn('無法建立 HDR 畫面，已切換為直接繪製', error)
       }
@@ -155,6 +174,16 @@ export class FilmGrade {
       u = this.uniforms,
       r = this.renderer
     c.updateMatrixWorld()
+    // Lazy setup: survey, PBR upgrades, crowd and store must exist before
+    // selecting glass and tree instances. Never allocate either on phones.
+    const localDetail = !this.compact && !this.enclosed && mode !== 'overview' && !underShopRoof(c.position)
+    const solar = localDetail && r.shadowMap.enabled && r.shadowMap.type === THREE.PCFShadowMap && this.sun.castShadow
+    if (localDetail) this.glass ??= new PlanarGlass(this.scene)
+    if (solar && !this.reduced) this.motes ??= new SunMotes(this.scene, this.sun)
+    this.motes?.update(dt, solar && !this.reduced)
+    // The mirror pass reuses (never creates) the directional depth texture.
+    // First frame / resolution changes have to initialise that texture first.
+    this.glass?.update(r, c, dt, localDetail && !!this.sun.shadow.map?.depthTexture)
     const ok = this.history.advance(c, mode, dt)
     u.valid.value = ok
     u.tour.value = mode === 'tour' ? 1 : 0
@@ -183,6 +212,13 @@ export class FilmGrade {
     try {
       this.bind(this.color)
       r.render(this.scene, c)
+      const shadow = this.sun.shadow
+      u.sunDepth.value = solar ? shadow.map?.depthTexture ?? null : null
+      u.shafts.value = !!u.sunDepth.value
+      if (u.shafts.value) {
+        u.eyeToSun.value.multiplyMatrices(shadow.matrix, c.matrixWorld)
+        u.sunView.value.subVectors(this.sun.position, this.sun.target.position).transformDirection(c.matrixWorldInverse)
+      }
       u.hasMotion.value = !this.compact && !!this.tracking?.draw(r, c, this.color.depthTexture!, this.lastVP, ok, this.actors)
       u.motionTex.value = u.hasMotion.value ? this.actors.texture : null
     } finally {
@@ -194,7 +230,7 @@ export class FilmGrade {
     this.lastVP.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)
     u.historyTex.value = this.previous.texture
     this.pass(0, this.fx)
-    this.pass(1, this.glow)
+    this.pass(u.shafts.value ? 1 : 4, this.glow)
     this.pass(2, this.current)
     u.historyTex.value = this.current.texture
     this.pass(3, null)

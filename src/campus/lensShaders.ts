@@ -67,6 +67,35 @@ export const gather =
 export const diffuseGlow =
   common +
   /* glsl */ `
+  // The directional shadow camera is orthographic. Transform the camera
+  // origin and one ray delta, then advance linearly in shadow coordinates.
+  // Reuse the existing 1/6 bloom pass; shafts occupy its unused alpha channel.
+  #ifdef CAMPUS_INDOOR
+  float sunlight(vec2 uv){return 0.;}
+  #else
+  uniform highp sampler2DShadow sunDepth;
+  uniform mat4 eyeToSun;
+  uniform vec3 sunView;
+  float sunlight(vec2 uv){
+    vec3 ray=viewPoint(uv,1.);
+    float reach=min(44.,max(0.,depthAt(uv)*length(ray)-.20));
+    if(reach<.8)return 0.;
+    ray=normalize(ray);
+    vec3 origin=eyeToSun[3].xyz;
+    vec3 delta=mat3(eyeToSun)*ray*(reach/12.);
+    // A fixed interleaved offset breaks up steps without flicker at rest.
+    float offset=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))));
+    vec3 p=origin+delta*offset;
+    float lit=0.;
+    for(int i=0;i<12;i++){
+      if(all(lessThan(abs(p-.5),vec3(.499)))) lit+=texture(sunDepth,p);
+      p+=delta;
+    }
+    float mu=max(0.,dot(ray,sunView));
+    float forward=.19+.81*mu*mu+1.4*pow(mu,14.);
+    return (lit/12.)*forward*(1.-exp(-reach*.0035));
+  }
+  #endif
   void main(){
     vec3 c=texture2D(fxTex,vUv).rgb*4.;
     vec2 d=vec2(1.,0.);
@@ -75,7 +104,7 @@ export const diffuseGlow =
       c+=texture2D(fxTex,vUv+px*d*(2.+r*14.)).rgb;
       d=mat2(-.73737,.67549,-.67549,-.73737)*d;
     }
-    gl_FragColor=vec4(c/16.,1.);
+    gl_FragColor=vec4(c/16.,sunlight(vUv));
   }
 `
 
@@ -88,6 +117,8 @@ export const resolve =
     float z=depthAt(vUv);
     vec3 fresh=texture2D(hdr,vUv).rgb;
     float ao=texture2D(fxTex,vUv).a;
+    // Do not imprint contact darkening on luminous signage or the sky.
+    ao=mix(ao,1.,smoothstep(.65,1.6,lensLuma(fresh)));
     vec3 result=fresh*ao;
     if(valid){
       vec3 old=previous(vUv,z); vec2 at=vUv+old.xy;
@@ -141,10 +172,13 @@ export const finish =
     float mist=(1.-exp(-max(0.,z-9.)*.00132))*.60*(1.-smoothstep(500.,1150.,z));
     col=mix(col,vec3(.49,.635,.78),mist);
     vec2 radius=px*7.;
-    vec3 light=texture2D(glowTex,vUv).rgb*.5;
-    light+=.125*(texture2D(glowTex,vUv+radius).rgb+texture2D(glowTex,vUv-radius).rgb
-                +texture2D(glowTex,vUv+vec2(radius.x,-radius.y)).rgb+texture2D(glowTex,vUv+vec2(-radius.x,radius.y)).rgb);
-    col+=light*(.067+.02*tour);
+    vec4 light=texture2D(glowTex,vUv)*.5;
+    light+=.125*(texture2D(glowTex,vUv+radius)+texture2D(glowTex,vUv-radius)
+                +texture2D(glowTex,vUv+vec2(radius.x,-radius.y))+texture2D(glowTex,vUv+vec2(-radius.x,radius.y)));
+    col+=light.rgb*(.064+.018*tour);
+    // Stop a bright background leaking onto nearby faces and shelf edges.
+    float beam=min(light.a,.0045*z)*smoothstep(.6,3.,z);
+    col+=vec3(1.,.847,.61)*beam*(1.-smoothstep(.56,1.5,lensLuma(col)));
     vec2 v=vUv-.5;
     col*=1.-(.21+tour*.22)*dot(v,v);
     gl_FragColor=vec4(max(col,vec3(0.)),1.);
@@ -152,9 +186,13 @@ export const finish =
     #include <colorspace_fragment>
     vec3 outC=gl_FragColor.rgb;
     float l=lensLuma(outC);
-    outC=mix(vec3(l),outC,1.035);
-    outC=mix(outC,outC*outC*(3.-2.*outC),.13);
-    outC+=mix(vec3(-.005,.003,.013),vec3(.011,.004,-.009),smoothstep(.1,.88,l));
+    // Gentle film toe for shaded arcades; split tone only mid-range values,
+    // keeping signs and lamp whites neutral. UI is drawn separately.
+    float shade=1.-smoothstep(.14,.51,l);
+    float sunlit=smoothstep(.38,.76,l)*(1.-smoothstep(.78,.98,l));
+    outC=mix(vec3(l),outC,1.04-.07*shade);
+    outC=mix(outC,outC*outC*(3.-2.*outC),.145);
+    outC+=shade*vec3(.014,.024,.029)+sunlit*vec3(.019,.007,-.011);
     float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))))-.5;
     gl_FragColor=vec4(outC+noise*(.004+tour*.008),1.);
   }

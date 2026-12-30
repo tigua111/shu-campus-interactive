@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { surface } from './campusFinishes'
+import { applyMasonryDetail } from './masonryDetail'
 import clayNormalUrl from './surfaces/clay-normal.webp?url'
 import clayRoughnessUrl from './surfaces/clay-roughness.webp?url'
 import stoneNormalUrl from './surfaces/stone-normal.webp?url'
@@ -404,6 +405,23 @@ export function applyPBR(scene: THREE.Scene): { update: () => void; stats: Recor
     paversRoughnessMaps: 0,
     sharedNormalMaps: 0,
     sharedRoughnessMaps: 0,
+    masonryCandidates: 0,
+    masonryCandidateConcrete: 0,
+    masonryCandidateBrick: 0,
+    masonryCandidatePaving: 0,
+    masonryDecorated: 0,
+    masonryConcrete: 0,
+    masonryBrick: 0,
+    masonryPaving: 0,
+    masonryUv: 0,
+    masonryNoUv: 0,
+    masonryWorldShaders: 0,
+    masonryNormalMaps: 0,
+    masonryRoughnessMaps: 0,
+    masonryExistingNormalMaps: 0,
+    masonryExistingRoughnessMaps: 0,
+    masonryClonedMaterials: 0,
+    masonryTextureSets: 0,
     dynamicScans: 0,
     dynamicMaterials: 0,
     updateCalls: 0,
@@ -499,6 +517,10 @@ export function applyPBR(scene: THREE.Scene): { update: () => void; stats: Recor
   }
 
   for (const [material, list] of usages) processMaterial(material, list)
+  // The survey .bin packs arrive as MeshStandardMaterial and frequently omit UVs.
+  // Apply this after legacy conversion so both authored PBR and upgraded materials
+  // receive the same conservative masonry pass without touching albedo or behavior.
+  applyMasonryDetail(scene, stats)
 
   for (const root of dynamicRoots) {
     root.addEventListener('childadded', () => {
