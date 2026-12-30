@@ -2606,3 +2606,45 @@ body.is-story .npc-speech, body.is-story .npc-greet, body.is-cine .npc-speech, b
   #ui > .npc-speech { font-size: 13px; padding: 6px 10px; }
   .npc-greet { top: 62%; }
 }
+/* 手機：縮小浮標本身，保留 CSS2D 的定位和原本的地標名稱。 */
+@media (max-width: 520px), (max-height: 520px) {
+  body.has-touch .label {
+    gap: 3px;
+    padding: 2px 6px 2px 2px;
+    font-size: 11px;
+    line-height: 1.2;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  }
+  body.has-touch .label b {
+    width: 18px;
+    height: 18px;
+    font-size: 9px;
+  }
+  body.has-touch[data-mode='overview'] .label,
+  body.has-touch .label.is-far {
+    font-size: 10px;
+  }
+  body.has-touch[data-mode='overview'] .label b,
+  body.has-touch .label.is-far b {
+    width: 16px;
+    height: 16px;
+    font-size: 8.5px;
+  }
+  body.has-touch #ui > .hint {
+    font-size: 0.66rem;
+    padding: 4px 9px;
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  body.has-touch .brand strong { font-size: 0.7rem; }
+  body.has-touch .modes button {
+    font-size: 0.66rem;
+    min-width: 36px;
+    min-height: 30px;
+  }
+  body.has-touch #ui > .index-toggle {
+    font-size: 0.69rem;
+    min-width: 48px;
+    min-height: 34px;
+  }
+}
