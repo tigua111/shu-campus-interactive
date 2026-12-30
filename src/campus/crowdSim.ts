@@ -280,7 +280,10 @@ export class CrowdSim {
     const push = hit ? (charged ? 1.02 : 0.78) : 0.45
     w.conflict = { start: this.time, away: bearing(viewer, w.pos), push: challenge || w.seated ? 0 : push,
       counter, swing: -1, struck: false, severe: hit || challenge }
-    w.text = challenge ? line.warn : hit ? line.hurt[w.id % 3] : w.role === 'teacher' ? line.teacher : line.bump[w.id % 3]
+    if (challenge) w.text = line.warn
+    else if (w.role === 'teacher') w.text = hit ? line.teacherHurt : line.teacher
+    else if (hit) w.text = line.hurt[w.id % 3]
+    else w.text = line.bump[w.role === 'student' && w.id % 4 === 0 ? 0 : 1 + w.id % 2]
     w.pose = w.seated ? 'sit' : challenge ? 'guard' : 'recoil'
     w.gestureProgress = 0
     if (!hit) return
@@ -366,7 +369,8 @@ export class CrowdSim {
     if (w.conflict) {
       if (Math.abs(viewer.y - w.y) > LEVEL) return false
       if (dist(viewer, w.pos) > 3.65 || !this.pavement.reachable(viewer, w.pos, viewer.y)) return false
-      w.text = w.conflict.severe ? line.peace : line.calm
+      w.text = w.conflict.severe ? line.peace : w.role === 'teacher' ? line.teacherCalm :
+        w.text === line.bump[0] ? line.calm : line.peace
       w.conflict = null
       w.gestureProgress = 0
       w.replyUntil = this.time + 2.75
@@ -377,8 +381,8 @@ export class CrowdSim {
     if (dist(viewer, w.pos) > 3.65 || this.time < w.replyUntil || this.time < w.reactUntil || !this.pavement.sight(w.pos, viewer))
       return false
     this.part(w)
-    w.text = campusReply(w.role, zone(w.pos), w.replies++)
-    w.replyUntil = this.time + 3.15
+    w.text = campusReply(w.role, zone(w.pos), w.id + w.replies++)
+    w.replyUntil = this.time + 3.4
     w.freeAt = this.time + 11
     this.helloAt = this.time + 10
     return true

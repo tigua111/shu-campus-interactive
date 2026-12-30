@@ -75,6 +75,11 @@ export function unlockAudio(): void {
   ac()
 }
 
+/** 直接接到主音量，角色人聲不經過撞擊音效的殘響。只取使用者已啟用的音訊環境。 */
+export function voiceBus() {
+  return ctx?.state === 'running' && !muted ? master : null
+}
+
 function burst(c: AudioContext, t: number, dur: number, gain: number, filter: BiquadFilterType, freq: number, q = 1, offset = 0, dest: AudioNode = bus!): void {
   const src = c.createBufferSource()
   src.buffer = noise

@@ -8,6 +8,8 @@ export interface SettingsPanelActions {
   landmarkNames: (on: boolean) => void
   /** 配樂開關 */
   music: (on: boolean) => void
+  /** NPC 語音開關 */
+  voice: (on: boolean) => void
   /** 自動導覽播放方式（影片／即時 3D） */
   tour: (t: TourPlay) => void
   /** 介面語言（會保留目前位置並重新整理頁面） */
@@ -19,7 +21,7 @@ export const GEAR_SVG =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M10.3 2.8h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.8c.1.6.1 1.3 0 1.9l2 1.8-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.8c-.1-.6-.1-1.3 0-1.9l-2-1.8 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9z"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>'
 
 /**
- * 設定面板（掛在 body，導覽中與一般介面共用）：介面語言、配樂開關、導覽播放方式、幀率上限、畫質。
+ * 設定面板（掛在 body，導覽中與一般介面共用）：介面語言、地標文字、NPC 語音、配樂開關、導覽播放方式、幀率上限、畫質。
  * 從哪個齒輪打開就貼在那個按鈕旁邊；點面板外、Esc 或 × 關閉。
  */
 export class SettingsPanel {
@@ -27,6 +29,7 @@ export class SettingsPanel {
   private anchor: HTMLElement | null = null
   private readonly musicBtn: HTMLButtonElement
   private readonly namesBtn: HTMLButtonElement
+  private readonly voiceBtn: HTMLButtonElement
   private readonly stat: HTMLElement
   private readonly note: HTMLElement
   private noteText = ''
@@ -56,6 +59,10 @@ export class SettingsPanel {
         <button type="button" class="setp-switch" data-set-names role="switch" aria-labelledby="setp-names"><i aria-hidden="true"></i><span></span></button>
       </div>
       <div class="setp-row">
+        <span class="setp-lab" id="setp-voice">${t('NPC 語音')}</span>
+        <button type="button" class="setp-switch" data-set-voice role="switch" aria-checked="true" aria-labelledby="setp-voice"><i aria-hidden="true"></i><span></span></button>
+      </div>
+      <div class="setp-row">
         <span class="setp-lab" id="setp-music">${t('導覽配樂')}</span>
         <button type="button" class="setp-switch" data-set-music role="switch" aria-checked="true" aria-labelledby="setp-music"><i aria-hidden="true"></i><span>${t('開')}</span></button>
       </div>
@@ -83,12 +90,17 @@ export class SettingsPanel {
     this.root = el
     this.musicBtn = el.querySelector('[data-set-music]')!
     this.namesBtn = el.querySelector('[data-set-names]')!
+    this.voiceBtn = el.querySelector('[data-set-voice]')!
     this.stat = el.querySelector('[data-setp-stat]')!
     this.note = el.querySelector('[data-setp-note]')!
     this.tourShown = s.tour
 
     this.namesBtn.addEventListener('click', () => {
       this.actions.landmarkNames(!this.s.landmarkNames)
+      this.sync()
+    })
+    this.voiceBtn.addEventListener('click', () => {
+      this.actions.voice(!this.s.voice)
       this.sync()
     })
     this.musicBtn.addEventListener('click', () => {
@@ -207,6 +219,8 @@ export class SettingsPanel {
   private sync(): void {
     this.namesBtn.setAttribute('aria-checked', String(this.s.landmarkNames))
     this.namesBtn.querySelector('span')!.textContent = this.s.landmarkNames ? t('開') : t('關')
+    this.voiceBtn.setAttribute('aria-checked', String(this.s.voice))
+    this.voiceBtn.querySelector('span')!.textContent = this.s.voice ? t('開') : t('關')
     this.root.querySelectorAll<HTMLButtonElement>('[data-set-fps]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.setFps) === this.s.fps)))
     this.root.querySelectorAll<HTMLButtonElement>('[data-set-quality]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setQuality === this.s.quality)))
     this.root.querySelectorAll<HTMLButtonElement>('[data-set-tour]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setTour === this.tourShown)))

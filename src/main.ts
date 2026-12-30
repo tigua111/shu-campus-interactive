@@ -36,8 +36,9 @@ async function boot(): Promise<void> {
 
   const coarse = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/.test(navigator.userAgent)
   const renderer = new THREE.WebGLRenderer({ canvas, logarithmicDepthBuffer: true, antialias: false, powerPreference: 'high-performance' })
-  // 畫面設定（畫質、幀率、導覽配樂）：存在 localStorage，齒輪設定面板可改
+  // 畫面設定（畫質、幀率、導覽配樂、NPC 語音）：存在 localStorage，齒輪設定面板可改
   const settings = loadSettings(undefined, coarse)
+  let crowdReady = false
   const applyLandmarkNames = () => labelLayer.classList.toggle('numbers-only', !settings.landmarkNames)
   applyLandmarkNames()
   // 導覽固定使用即時 3D；舊版 localStorage 仍可能保存 video，但不再讓它進入影片路徑。
@@ -242,6 +243,11 @@ async function boot(): Promise<void> {
       saveSettings(settings)
       cine.setMusicEnabled(on)
     },
+    voice: on => {
+      settings.voice = on
+      saveSettings(settings)
+      if (crowdReady) crowd.setVoiceEnabled(on)
+    },
     tour: t => {
       tourOverride = null
       // 保留舊設定面板的 API，但即使它傳入 video 也只保存並套用 live。
@@ -361,6 +367,8 @@ async function boot(): Promise<void> {
   story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active || !!visits?.inside || explorer.seated)
 
   const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
+  crowdReady = true
+  crowd.setVoiceEnabled(settings.voice)
 
   const surfaces = coarse ? { update: () => {}, stats: { mobile: true } } : applyPBR(world.scene)
   if (pipeline.enabled) {

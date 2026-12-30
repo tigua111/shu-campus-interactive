@@ -125,8 +125,8 @@ describe('設定讀寫', () => {
     const d = new Map<string, string>()
     return { getItem: (k: string) => d.get(k) ?? null, setItem: (k: string, v: string) => void d.set(k, v) }
   }
-  it('沒有設定時用預設值（自動畫質、60 FPS、配樂開、導覽使用即時 3D）', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ quality: 'auto', fps: 60, landmarkNames: true, music: true, tour: 'live' })
+  it('沒有設定時用預設值（自動畫質、60 FPS、配樂與 NPC 語音開、導覽使用即時 3D）', () => {
+    expect(DEFAULT_SETTINGS).toEqual({ quality: 'auto', fps: 60, landmarkNames: true, music: true, voice: true, tour: 'live' })
     expect(loadSettings(mem())).toEqual(DEFAULT_SETTINGS)
     const old = mem()
     old.setItem('shucampus.render', JSON.stringify({ tour: 'video', quality:'1080' }))
@@ -136,8 +136,8 @@ describe('設定讀寫', () => {
   })
   it('存入後讀回相同值', () => {
     const st = mem()
-    saveSettings({ quality: '2160', fps: 120, landmarkNames: false, music: false, tour: 'live' }, st)
-    expect(loadSettings(st)).toEqual({ quality: '2160', fps: 120, landmarkNames: false, music: false, tour: 'live' })
+    saveSettings({ quality: '2160', fps: 120, landmarkNames: false, music: false, voice: false, tour: 'live' }, st)
+    expect(loadSettings(st)).toEqual({ quality: '2160', fps: 120, landmarkNames: false, music: false, voice: false, tour: 'live' })
   })
   it('舊存檔仍顯示地標名稱，關閉後改畫質不會重設開關', () => {
     const st = mem()
@@ -157,7 +157,7 @@ describe('設定讀寫', () => {
     const st = mem()
     st.setItem('shucampus.render', '{bad json')
     expect(loadSettings(st)).toEqual(DEFAULT_SETTINGS)
-    st.setItem('shucampus.render', JSON.stringify({ quality: '8k', fps: 999, music: 'yes', tour: 'vr' }))
+    st.setItem('shucampus.render', JSON.stringify({ quality: '8k', fps: 999, music: 'yes', voice: 'yes', tour: 'vr' }))
     expect(loadSettings(st)).toEqual(DEFAULT_SETTINGS)
     st.setItem('shucampus.render', JSON.stringify({ quality: '1440' }))
     expect(loadSettings(st)).toEqual({ ...DEFAULT_SETTINGS, quality: '1440' })

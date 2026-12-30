@@ -6,6 +6,7 @@ import { unlockAudio, sfx } from './sfx'
 import { HIT_FEEL, chargeAmount, crossedHitFrame, strikePlan } from './hitFeel'
 import { floorAt } from './westWalk'
 import { TourCast } from './tourCast'
+import { CrowdVoice } from './crowdVoice'
 import { inWest } from './westWalk'
 import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
@@ -169,6 +170,8 @@ export class CampusCrowd {
   private carHits = 0
   private readonly carPos = new THREE.Vector3()
   private talking: Walker | null = null
+  private readonly voice = new CrowdVoice()
+  setVoiceEnabled(on: boolean) { this.voice.enable(on) }
   private readonly visible: Walker[] = []
   private gateView = false
   constructor(
@@ -473,6 +476,7 @@ export class CampusCrowd {
   private cast?: TourCast
   private previousTourTime = -1
   tour(t: number) {
+    this.voice.stop()
     this.prompt.hidden = this.bubble.hidden = true
     this.available = false
     this.cancelSwing()
@@ -504,6 +508,7 @@ export class CampusCrowd {
     }
     this.gateView = talkingAtGate
     if (!active) {
+      this.voice.stop()
       this.prompt.hidden = this.bubble.hidden = true
       this.focus = null
       return
@@ -573,6 +578,8 @@ export class CampusCrowd {
     }
     this.talking = saying && people.includes(saying) ? saying : null
     this.speech(this.talking)
+    const speaker = this.bubble.hidden ? null : this.talking
+    this.voice.update(speaker, speaker ? dist(v, speaker.pos) : Infinity, this.sim.time)
   }
   debug() {
     return {

@@ -1,6 +1,6 @@
 import { t } from '../i18n'
 /**
- * 畫面設定（畫質、幀率、導覽配樂、導覽播放方式）：存在 localStorage，全站共用（步行、俯瞰、電影導覽）。
+ * 畫面設定（畫質、幀率、導覽配樂、NPC 語音、導覽播放方式）：存在 localStorage，全站共用（步行、俯瞰、電影導覽）。
  * 這裡只放純邏輯（換算與限幀），套用到 renderer 的部分在 main.ts。
  */
 
@@ -16,6 +16,8 @@ export interface RenderSettings {
   landmarkNames: boolean
   /** 電影導覽是否播放配樂 */
   music: boolean
+  /** NPC 對話是否播放語音 */
+  voice: boolean
   /** 電影導覽的播放方式 */
   tour: TourPlay
 }
@@ -39,7 +41,7 @@ export const FPS_CAPS: readonly FpsCap[] = [30, 60, 120]
 export const TOUR_PLAYS: readonly { id: TourPlay; label: string }[] = [
   { id: 'live', label: t('即時 3D') },
 ]
-export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, landmarkNames: true, music: true, tour: 'live' }
+export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, landmarkNames: true, music: true, voice: true, tour: 'live' }
 
 const KEY = 'shucampus.render'
 
@@ -63,6 +65,7 @@ export function loadSettings(store: Store | undefined = defaultStore(), mobile =
     if (FPS_CAPS.includes(v.fps as FpsCap)) s.fps = v.fps as FpsCap
     if (typeof v.landmarkNames === 'boolean') s.landmarkNames = v.landmarkNames
     if (typeof v.music === 'boolean') s.music = v.music
+    if (typeof v.voice === 'boolean') s.voice = v.voice
     if (TOUR_PLAYS.some(t => t.id === v.tour)) s.tour = v.tour as TourPlay
   } catch {
     /* 損毀的設定：用預設值 */
@@ -72,7 +75,7 @@ export function loadSettings(store: Store | undefined = defaultStore(), mobile =
 
 export function saveSettings(s: RenderSettings, store: Store | undefined = defaultStore()): void {
   try {
-    store?.setItem(KEY, JSON.stringify({ quality: s.quality, fps: s.fps, landmarkNames: s.landmarkNames, music: s.music, tour: s.tour }))
+    store?.setItem(KEY, JSON.stringify({ quality: s.quality, fps: s.fps, landmarkNames: s.landmarkNames, music: s.music, voice: s.voice, tour: s.tour }))
   } catch {
     /* 無痕模式或儲存空間已滿：只在這次開啟有效 */
   }
