@@ -42,6 +42,7 @@ function pavementLift(w: Walker) {
 // 同類型的零件共用一個 draw call。骨架只控制矩陣，不把整棵骨架掛到 scene。
 class CrowdRenderer {
   readonly group = new THREE.Group()
+  clerk?: THREE.Group
   private readonly shapes = new Map<THREE.BufferGeometry, THREE.InstancedMesh>()
   private readonly actors = new Map<number, ReturnType<typeof makeCrowdActor>>()
   private readonly material = wardrobeMaterials()
@@ -60,7 +61,7 @@ class CrowdRenderer {
     this.shadow = new THREE.InstancedMesh(
       circle,
       new THREE.MeshBasicMaterial({ color: 0x332637, transparent: true, opacity: 0.21, depthWrite: false }),
-      limit,
+      limit + 1,
     )
     this.shadow.frustumCulled = false
     this.shadow.count = 0
@@ -70,7 +71,7 @@ class CrowdRenderer {
     if (!(o instanceof THREE.Mesh)) return
     let mesh = this.shapes.get(o.geometry)
     if (!mesh) {
-      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), this.limit * 4)
+      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), (this.limit + 1) * 4)
       mesh.frustumCulled = false
       mesh.count = 0
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -125,6 +126,14 @@ class CrowdRenderer {
       this.matrix.makeTranslation(x, groundY + SHADOW_EPSILON, z)
       this.shadow.setMatrixAt(this.shadow.count++, this.matrix)
     }
+    if (this.clerk?.visible) {
+      const actor = this.clerk
+      actor.updateMatrixWorld(true)
+      actor.traverseVisible(this.collect)
+      const { x, y, z } = actor.position
+      this.matrix.makeTranslation(x, y - actor.userData.profile.groundOffset + 0.018, z)
+      this.shadow.setMatrixAt(this.shadow.count++, this.matrix)
+    }
     for (const m of this.shapes.values()) {
       m.visible = m.count > 0
       m.instanceMatrix.needsUpdate = true
@@ -173,6 +182,7 @@ export class CampusCrowd {
   private talking: Walker | null = null
   private readonly voice = new CrowdVoice()
   setVoiceEnabled(on: boolean) { this.voice.enable(on) }
+  setClerk(root: THREE.Group) { this.graphics.clerk = root }
   private readonly visible: Walker[] = []
   private gateView = false
   constructor(

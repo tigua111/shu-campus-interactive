@@ -2,9 +2,11 @@ import * as THREE from 'three'
 import { SHOP_X, SHOP_Z, SHOP_Y, COS, SIN, shopLocal } from './shopWalk'
 import { trimShopHedges } from './shopHedges'
 import { addShopDisplays } from './shopDisplay'
+import { removeOldStock } from './storeFixtures'
 
 export function finishShops(scene: THREE.Scene) {
   scene.getObjectByName('shop:interiors')?.removeFromParent()
+  removeOldStock(scene)
   trimShopHedges(scene)
   const apron = scene.getObjectByName('SHOPS/p_shops2/8') as THREE.Mesh | undefined
   if (apron) {
@@ -69,7 +71,6 @@ export function finishShops(scene: THREE.Scene) {
   box('burger-slab',6.98,-0.135,-3.1,6.4,0.25,3.05,0xc7a784)
   box('checkout-back',22.02,1.84,-0.12,0.14,3.72,5.7,0xe6dfcf)
   box('checkout-return',21.19,1.65,2.49,1.75,3.32,0.13,0xd2c3a9)
-  box('checkout-end',20.21,0.51,-2.69,1.02,1.02,0.12,0x251f1d)
   // Keep the model's pale wood counter. Add a worktop, plinth and till facing the customer area.
   box('counter',4.7,0.53,-3.6,0.75,1.06,1.84,0xc39a72)
   box('counter-top',4.7,1.153,-3.6,0.85,0.045,1.94,0xf1e4cf)

@@ -17,6 +17,8 @@ import { Ui } from './ui/ui'
 import { StoryUI } from './ui/storyUi'
 import { Story } from './campus/story'
 import { CampusCrowd } from './campus/crowd'
+import { CampusStore, startInShop } from './campus/store'
+import { local } from './campus/storeCart'
 import { MobileShell } from './ui/mobile'
 import { CampusPhone } from './ui/phone'
 import { FramePacer, loadSettings, presetCapped, presetRatio, saveSettings, type TourPlay } from './campus/renderSettings'
@@ -164,12 +166,14 @@ async function boot(): Promise<void> {
     saveResume({ started, panel: !!panel?.open, snap: started ? snap : null })
     reloadWithoutLangParam()
   }
+  const shopStart = !!world.scene.userData.survey?.west && new URLSearchParams(location.search).get('shop') === '1'
   const u = new Ui(uiRoot, {
     lang: switchLang,
     start: mode => {
       explorer.teleport(START.pos, START.look)
       setMode(mode)
-      if (mode === 'walk') u.setHint(coarse ? t('左下拖曳移動・右側拖曳環顧・按「跳」跳躍') : t('點擊畫面鎖定滑鼠環顧，WASD 前進、空白鍵跳躍；沿紅磚步道與白色箭頭走'))
+      if (shopStart && mode === 'walk') startInShop(explorer)
+      else if (mode === 'walk') u.setHint(coarse ? t('左下拖曳移動・右側拖曳環顧・按「跳」跳躍') : t('點擊畫面鎖定滑鼠環顧，WASD 前進、空白鍵跳躍；沿紅磚步道與白色箭頭走'))
     },
     mode: setMode,
     landmark: (l: Landmark) => {
@@ -194,6 +198,7 @@ async function boot(): Promise<void> {
       if (!story?.blocking) explorer.jump()
     },
   })
+  if (shopStart) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('進入便利商店','进入便利商店','Enter SEVEN SEVEN','コンビニに入る')
   ui = u
   u.setMode('walk')
   const pipeline = new FilmGrade(renderer, world.scene, explorer.camera, coarse, reduced)
@@ -371,6 +376,8 @@ async function boot(): Promise<void> {
   crowd.setVoiceEnabled(settings.voice)
 
   const surfaces = coarse ? { update: () => {}, stats: { mobile: true } } : applyPBR(world.scene)
+  const store = world.scene.userData.survey?.west ? new CampusStore(world.scene, explorer, crowd, uiRoot,
+    () => paused() || cine.active || !!visits?.inside || !!story?.blocking || !!story?.equipped, () => settings.voice) : undefined
   if (pipeline.enabled) {
     void installDaylight(renderer, world.scene).then(() => {
       if (world.scene.environment) {
@@ -459,6 +466,7 @@ async function boot(): Promise<void> {
       if (!visits?.inside) story?.update(dt)
     }
     visits?.update()
+    store?.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside, paused())
     crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside,
       interrupted() || !!visits?.inside || (phone.open && !phone.takingPhoto))
     if (mobileCull) {
@@ -568,7 +576,7 @@ async function boot(): Promise<void> {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, visits, pipeline, surfaces, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, store, visits, pipeline, surfaces, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {
