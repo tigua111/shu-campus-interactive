@@ -145,6 +145,7 @@ export class CampusCrowd {
   private seat?: CampusSeat
   private progress = -1
   private charging = false
+  private mouseCharging = false
   private chargeTime = 0
   private attackDuration: number = HIT_FEEL.quickDurationSeconds
   private hitAt: number = HIT_FEEL.quickHitAt
@@ -178,6 +179,7 @@ export class CampusCrowd {
     private readonly world: CampusWorld,
     private readonly explorer: Explorer,
     private readonly story: Story,
+    canvas: HTMLCanvasElement,
     ui: HTMLElement,
     coarse: boolean,
     private readonly blocked: () => boolean,
@@ -203,14 +205,14 @@ export class CampusCrowd {
       code: string,
       label: string,
       use: () => boolean,
-      press?: { start: () => boolean; end: () => boolean },
+      press?: { hint: string; start: () => boolean; end: () => boolean },
     ) => {
       el.type = 'button'
       el.className = name + (coarse ? ' npc-touch' : '')
       el.hidden = true
       if (!coarse) {
         const key = document.createElement('kbd')
-        key.textContent = code
+        key.textContent = press?.hint ?? code
         el.append(key)
       }
       el.append(label)
@@ -269,8 +271,26 @@ export class CampusCrowd {
     }
     button(this.prompt, 'npc-greet', 'E', campusText('greet'), () => this.greet())
     button(this.punch, 'npc-hit', 'J', actionText.hit, () => this.swing(), {
+      hint: actionText.leftMouse,
       start: () => this.beginSwing(),
       end: () => this.releaseSwing(),
+    })
+    // 只從 3D 畫布起拳。專車互動先處理同一個 pointerdown，拿錘子時 canAct 會擋下出拳。
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || e.defaultPrevented || e.ctrlKey || e.metaKey) return
+      if (this.beginSwing()) this.mouseCharging = true
+    })
+    // mouseup 在其他滑鼠按鍵仍按住時也會送達，且不依賴游標是否鎖在畫布上。
+    window.addEventListener('mouseup', e => {
+      if (e.button !== 0 || !this.mouseCharging) return
+      if (this.canAct() && !explorer.seated && !explorer.room) this.releaseSwing()
+      else this.cancelSwing()
+    })
+    window.addEventListener('pointercancel', e => {
+      if (e.pointerType === 'mouse' && this.mouseCharging) this.cancelSwing()
+    })
+    document.addEventListener('pointerlockchange', () => {
+      if (this.mouseCharging && !explorer.isLocked) this.cancelSwing()
     })
     button(this.chair, 'npc-chair', 'C', actionText.sit, () => this.toggleSeat())
     this.impact.hidden = true
@@ -309,6 +329,7 @@ export class CampusCrowd {
   private releaseSwing() {
     if (!this.charging) return false
     const plan = strikePlan(this.chargeTime)
+    this.mouseCharging = false
     this.charging = false
     this.attackDuration = plan.duration
     this.hitAt = plan.hitAt
@@ -317,6 +338,7 @@ export class CampusCrowd {
   }
   private cancelSwing() {
     this.progress = -1
+    this.mouseCharging = false
     this.charging = false
     this.chargeTime = 0
     this.hitStop = 0

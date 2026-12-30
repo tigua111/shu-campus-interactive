@@ -83,7 +83,7 @@ const CAMPUS_TEXT = {
   hello: t('嗨，你好！'),
   sorry: t('不好意思，讓一下喔！'),
   startled: t('欸，嚇我一跳！'),
-  hint: t('靠近並面向路人，按 E 或點「打招呼」；路人會聊天、閱讀、運動與拍攝。'),
+  hint: t('靠近並面向路人，按 E 或點「打招呼」；路人會聊天、閱讀、運動與拍攝。滑鼠左鍵輕點出拳、按住後放開出重拳。'),
   roleStudent: t('大學生'),
   roleTeacher: t('老師'),
   roleRunner: t('大學生・慢跑'),

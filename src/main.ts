@@ -366,7 +366,7 @@ async function boot(): Promise<void> {
   }
   story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active || !!visits?.inside || explorer.seated)
 
-  const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
+  const crowd = new CampusCrowd(world, explorer, story, canvas, uiRoot, coarse, () => paused() || cine.active)
   crowdReady = true
   crowd.setVoiceEnabled(settings.voice)
 

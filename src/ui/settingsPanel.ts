@@ -157,6 +157,8 @@ export class SettingsPanel {
         const t = e.target as Node
         if (el.contains(t) || this.anchor?.contains(t)) return
         this.close(false)
+        // 點場景收起面板時，不要同時鎖定游標、出拳或敲車。
+        if (e.pointerType === 'mouse' && t instanceof HTMLCanvasElement && t.id === 'game') e.stopPropagation()
       },
       true,
     )

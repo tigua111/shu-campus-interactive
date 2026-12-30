@@ -2,15 +2,19 @@ import { lang, t } from '../i18n'
 
 const controls = {
   'zh-TW': {
+    leftMouse: '左鍵',
     hit: '出拳', sit: '坐下', stand: '起身', sorry: '道歉',
   },
   'zh-CN': {
+    leftMouse: '左键',
     hit: '出拳', sit: '坐下', stand: '起身', sorry: '道歉',
   },
   en: {
+    leftMouse: 'LMB',
     hit: 'Punch', sit: 'Sit', stand: 'Stand up', sorry: 'Apologize',
   },
   ja: {
+    leftMouse: '左クリック',
     hit: 'パンチ', sit: '座る', stand: '立つ', sorry: '謝る',
   },
 }[lang]
