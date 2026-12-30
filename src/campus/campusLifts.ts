@@ -12,8 +12,10 @@ function stop(label:string, doorX:number, doorZ:number, y:number, yaw:number, ga
 }
 export const campusLifts: CampusLift[] = [
   { name: '圖書館電梯', stops: [
-    stop('1F',-103.63,-34.74,31.95,.496),
-    stop('2F',-103.63,-34.74,38.05,.496),
+    // p_plaza3/13: the black door opens onto the tiled General Studies plaza.
+    stop('1F',-102.615,-32.495,26.2,Math.atan2(.642,1.061)-Math.PI),
+    stop('2F',-103.63,-34.74,31.95,.496),
+    stop('3F',-103.63,-34.74,38.05,.496),
   ] },
   { name: '宿舍・翠谷餐廳電梯', stops: [
     stop('1F',-134.72,16.54,26.33,.577),
@@ -52,7 +54,7 @@ export function liftFloor(x:number,z:number,feet?:number): number|undefined {
       if (Math.abs(p.y-feet)>1.1 || Math.abs(p.doorX-x)>2.8 || Math.abs(p.doorZ-z)>2.8) continue
       const dx=x-p.doorX, dz=z-p.doorZ, a=Math.sin(p.yaw), b=Math.cos(p.yaw)
       const depth=-a*dx-b*dz, side=b*dx-a*dz
-      if (Math.abs(side)<.91 && depth>.31 && depth<(p===stops[2]?2.62:1.82)) return p.y
+      if (Math.abs(side)<.91 && depth>.31 && depth<(p===campusLifts[1].stops[0]?2.62:1.82)) return p.y
     }
   }
 }
@@ -62,7 +64,7 @@ export function liftBlocked(x:number,z:number,feet:number,radius:number) {
       if (Math.abs(p.y-feet)>1.1 || Math.abs(p.doorX-x)>4 || Math.abs(p.doorZ-z)>4) continue
       const dx=x-p.doorX, dz=z-p.doorZ, a=Math.sin(p.yaw), b=Math.cos(p.yaw)
       const depth=-a*dx-b*dz, side=b*dx-a*dz
-      if (p===stops[5] && depth<radius && depth> -2.35 && Math.abs(side)<1.24+radius) return true
+      if (p===campusLifts[2].stops[1] && depth<radius && depth> -2.35 && Math.abs(side)<1.24+radius) return true
       if (depth<radius && depth> -1.35 && Math.abs(side)<1.1+radius) return true
     }
   }

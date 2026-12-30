@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { hideOriginalShopNames, SHOP_DISPLAY_LAYOUT, SHOP_SHELF_FOOTPRINTS } from '../src/campus/shopDisplay'
+import { hideOriginalShopNames, SHOP_DISPLAY_LAYOUT, SHOP_SHELF_FOOTPRINTS, SHOP_SIGN_TRIM } from '../src/campus/shopDisplay'
 import { lowerShop, shopPoint } from '../src/campus/shopWalk'
 
 describe('商店街展示內容', () => {
@@ -19,6 +19,15 @@ describe('商店街展示內容', () => {
       expect(previous.centerU + previous.width / 2).toBeLessThan(current.centerU - current.width / 2 + 0.5)
       expect(current.subtitle.length).toBeGreaterThan(0)
     }
+  })
+
+  it('外部與內部招牌採用顯著縮小的板面與字面比例', () => {
+    expect(SHOP_SIGN_TRIM.frontWidthScale).toBeLessThan(0.85)
+    expect(SHOP_SIGN_TRIM.frontPanelHeight).toBeLessThan(1.3)
+    expect(SHOP_SIGN_TRIM.frontFaceHeight).toBeLessThan(0.9)
+    expect(SHOP_SIGN_TRIM.interiorWidthScale).toBeLessThan(0.8)
+    expect(SHOP_SIGN_TRIM.interiorPanelHeight).toBeLessThan(1)
+    expect(SHOP_SIGN_TRIM.interiorFaceHeight).toBeLessThan(0.65)
   })
 
   it('貨架中心落在既有 lowerShop 實體矩形，行走通道仍留在矩形外', () => {

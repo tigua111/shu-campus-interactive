@@ -130,15 +130,20 @@ export function finishWestForest(scene: THREE.Scene) {
     const stems = new THREE.InstancedMesh(trunk.geometry, trunk.material, sites.length)
     const leaves = new THREE.InstancedMesh(crown.geometry, crown.material, sites.length)
     stems.name = 'west-slope-trunk'; leaves.name = 'west-slope-leaf'
-    sites.forEach(({x,y,z,s}, i) => {
+    let i=0
+    sites.forEach(({x,y,z,s}) => {
       const sy = s * (.93 + rand() * .32), stem = s * (.8 + rand() * .18)
       rot.setFromAxisAngle(up, rand() * Math.PI * 2)
+      const light = .54 + rand() * .28
+      color.setRGB(light*(.84+rand()*.16), light, light*(.91+rand()*.1))
+      // Preserve the random sequence even for crowns clipped by p_tower/12.
+      if (x>=-138 && x<=-115 && z<=29 && z>=18 && z<=(x< -129?29:27)) return
       stems.setMatrixAt(i, matrix.compose(pos.set(x, y - .28 + 1.5 * stem, z), rot, scale.set(s,stem,s)))
       leaves.setMatrixAt(i, matrix.compose(pos.set(x, y - .28 + 3 * stem + 1.6 * sy, z), rot, scale.set(1.1*s,sy,1.1*s)))
-      const light = .54 + rand() * .28
-      leaves.setColorAt(i, color.setRGB(light*(.84+rand()*.16), light, light*(.91+rand()*.1)))
+      leaves.setColorAt(i++,color)
     })
     for (const batch of [stems,leaves]) {
+      batch.count=i
       batch.castShadow = batch.receiveShadow = true
       batch.computeBoundingSphere()
       group.add(batch)

@@ -1,4 +1,7 @@
 import { finishEastRepairs } from './eastRepairs'
+import { closeHall, closeReturns } from './surveyJoints'
+import { finishYard } from './yardRepairs'
+import { finishSite } from './siteLayout'
 import { finishCampusLifts } from './campusLifts'
 import { finishLibrarySix, setLibraryInside } from './librarySix'
 import { restoreColumns } from './mobileGeometry'
@@ -219,6 +222,12 @@ export async function installSurvey(world: CampusWorld, mobile = false) {
   }
   if (status.east) finishEastRepairs(world.scene.getObjectByName('survey:east') as THREE.Group, world)
   const rails = builtRails(world.scene)
+  if (status.west) {
+    closeReturns(world.scene,rails)
+    finishSite(world.scene,rails)
+  }
+  if (status.court) finishYard(world,rails)
+  if (status.east) closeHall(world.scene,rails)
   if (status.east) rails.push(...audRails)
   for (const key of Object.keys(surveyRails) as Key[]) if (status[key]) rails.push(...surveyRails[key])
   worldRails.set(world.obstacles, new RailIndex(rails))

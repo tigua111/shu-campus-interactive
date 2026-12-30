@@ -49,11 +49,24 @@ const ORIGINAL_NAME_PARTS = [
 ] as const
 
 export function hideOriginalShopNames(scene: THREE.Scene): void {
-  for (const name of ORIGINAL_NAME_PARTS) {
-    const object = scene.getObjectByName(name)
-    if (object) object.visible = false
-  }
+  const names = new Set<string>(ORIGINAL_NAME_PARTS)
+  // traverse instead of getObjectByName: survey packs can contain duplicate
+  // node names under separate roots, and one visible copy is enough to leak
+  // an atlas word through a replacement fascia.
+  scene.traverse(object => {
+    if (names.has(object.name)) object.visible = false
+  })
 }
+
+/** Compact fascia proportions calibrated against the teacher's storefront photos. */
+export const SHOP_SIGN_TRIM = {
+  frontWidthScale: 0.82,
+  frontPanelHeight: 1.18,
+  frontFaceHeight: 0.78,
+  interiorWidthScale: 0.72,
+  interiorPanelHeight: 0.86,
+  interiorFaceHeight: 0.54,
+} as const
 
 type ProductKind = 'bottle' | 'box' | 'snack' | 'can'
 interface ProductInstance {
@@ -199,34 +212,36 @@ function addFrontSign(group: THREE.Group, layout: ShopDisplayLayout): void {
   const backing = new THREE.MeshStandardMaterial({ color: 0x171d20, roughness: 0.48, metalness: 0.16 })
   const accent = new THREE.MeshStandardMaterial({ color: layout.accent, roughness: 0.34, metalness: 0.22 })
   const panelDepth = 0.16
-  // The large opaque plate is intentionally taller than the text face: it covers both
-  // the old atlas and stray extruded letters on the imported lintel.
-  box(group, `shop:display/${layout.id}/name-cover`, layout.centerU, 2.68, 4.72, layout.width + 0.42, 1.86, panelDepth, backing)
-  box(group, `shop:display/${layout.id}/accent-top`, layout.centerU, 3.56, 4.815, layout.width + 0.44, 0.075, 0.035, accent)
-  box(group, `shop:display/${layout.id}/accent-bottom`, layout.centerU, 1.80, 4.815, layout.width + 0.44, 0.075, 0.035, accent)
-  const texture = signTexture(layout.title, { color: '#fff5dc', bg: layout.frontColor, sub: layout.subtitle, w: 1024, h: 256, size: layout.id === 'convenience' ? 112 : 148 })
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(layout.width - 0.2, 1.22), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
+  const width = layout.width * SHOP_SIGN_TRIM.frontWidthScale
+  const centerY = 3.02
+  // Keep the opaque cover inside the imported lintel instead of spanning the
+  // whole bay; old atlas and extruded letters remain hidden independently.
+  box(group, `shop:display/${layout.id}/name-cover`, layout.centerU, centerY, 4.72, width + 0.24, SHOP_SIGN_TRIM.frontPanelHeight, panelDepth, backing)
+  box(group, `shop:display/${layout.id}/accent-top`, layout.centerU, centerY + 0.55, 4.815, width + 0.28, 0.06, 0.035, accent)
+  box(group, `shop:display/${layout.id}/accent-bottom`, layout.centerU, centerY - 0.55, 4.815, width + 0.28, 0.06, 0.035, accent)
+  const texture = signTexture(layout.title, { color: '#fff5dc', bg: layout.frontColor, sub: layout.subtitle, w: 1024, h: 220, size: layout.id === 'convenience' ? 76 : 96 })
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.16, SHOP_SIGN_TRIM.frontFaceHeight), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
   face.name = `shop:display/${layout.id}/front-text`
-  face.position.set(layout.centerU, 2.7, 4.815)
+  face.position.set(layout.centerU, centerY, 4.815)
   group.add(face)
   // A small raised badge differentiates each fascia without adding more text meshes.
-  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.035, 16), accent)
+  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.035, 16), accent)
   badge.name = `shop:display/${layout.id}/badge`
   badge.rotation.x = Math.PI / 2
-  badge.position.set(layout.centerU - layout.width / 2 + 0.28, 2.68, 4.91)
+  badge.position.set(layout.centerU - width / 2 + 0.22, centerY, 4.91)
   group.add(badge)
 }
 
 function addInteriorBoard(group: THREE.Group, layout: ShopDisplayLayout): void {
-  const boardWidth = layout.id === 'convenience' ? 6.0 : layout.width - 0.35
+  const boardWidth = layout.id === 'convenience' ? 4.9 : layout.width * SHOP_SIGN_TRIM.interiorWidthScale
   const u = layout.id === 'convenience' ? 16.55 : layout.centerU
   const v = layout.id === 'convenience' ? -11.17 : -1.43
   const material = new THREE.MeshStandardMaterial({ color: 0x202a2c, roughness: 0.5, metalness: 0.08 })
-  box(group, `shop:display/${layout.id}/inside-cover`, u, 2.58, v, boardWidth + 0.24, 1.18, 0.09, material)
-  const texture = signTexture(layout.title, { color: '#f9e9c9', bg: layout.frontColor, w: 768, h: 160, size: layout.id === 'convenience' ? 75 : 82 })
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(boardWidth, 0.72), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
+  box(group, `shop:display/${layout.id}/inside-cover`, u, 2.64, v, boardWidth + 0.18, SHOP_SIGN_TRIM.interiorPanelHeight, 0.09, material)
+  const texture = signTexture(layout.title, { color: '#f9e9c9', bg: layout.frontColor, w: 768, h: 128, size: layout.id === 'convenience' ? 54 : 60 })
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(boardWidth, SHOP_SIGN_TRIM.interiorFaceHeight), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
   face.name = `shop:display/${layout.id}/inside-text`
-  face.position.set(u, 2.58, v + 0.055)
+  face.position.set(u, 2.64, v + 0.055)
   group.add(face)
 }
 

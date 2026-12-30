@@ -1,4 +1,5 @@
 import { liftFloor } from './campusLifts'
+import { siteFloor } from './siteWalk'
 import { adminFloor } from './adminAccess'
 import { librarySideFloor } from './libraryRoute'
 import { lowerShop, shopLocal } from './shopWalk'
@@ -31,6 +32,8 @@ export function inWest(x:number,z:number,feet?:number) {
 }
 export function floorAt(x:number,z:number,feet?:number):number|undefined {
   if (!inWest(x,z,feet)) return undefined
+  const yard=siteFloor(x,z)
+  if(yard!==undefined) return yard
   const station = liftFloor(x,z,feet)
   if (station !== undefined) return station
   const admin = adminFloor(x,z,feet)

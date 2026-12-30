@@ -187,6 +187,9 @@ const OPEN_SLOPE = 0.42
 const EDGE_INSET = 6
 export function onOpenGround(p: Vec2): boolean {
   if (inWest(p.x,p.z)) return false
+  // The clear strip between She-Wo and the hillside connects to B's east gate.
+  // Solid footprints, trees, lamps and rails are checked separately in resolveMove.
+  if (westEnabled && p.x>=-35 && p.x<24 && p.z> -15.95 && p.z< -10.35) return true
   const hill = HILL
   if (!hill) return false
   if (p.x < BOUNDS.minX + EDGE_INSET || p.x > BOUNDS.maxX - EDGE_INSET || p.z < BOUNDS.minZ + EDGE_INSET || p.z > BOUNDS.maxZ - EDGE_INSET) return false

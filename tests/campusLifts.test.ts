@@ -15,9 +15,9 @@ function walk(from:Vec2,to:Vec2,y:number) {
   return accessStep(from,rails.move(from,westStep(from,q,y),y,false),y,liftBlocked)
 }
 describe('三座校園電梯',()=>{
-  it('按原塔門牌區分 1F、2F 與三種高度',()=>{
+  it('通識大樓黑門、圖書館連廊與上平台是三個獨立站點',()=>{
     expect(campusLifts.map(l=>l.stops.map(p=>[p.label,p.y]))).toEqual([
-      [['1F',31.95],['2F',38.05]], [['1F',26.33],['2F',36.5]], [['1F',23.47],['2F',32.85]],
+      [['1F',26.2],['2F',31.95],['3F',38.05]], [['1F',26.33],['2F',36.5]], [['1F',23.47],['2F',32.85]],
     ])
   })
   for(const l of campusLifts) for(const s of l.stops) it(`${l.name} ${s.label} 可步出且不能穿門`,()=>{

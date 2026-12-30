@@ -12,9 +12,17 @@ export function finishShops(scene: THREE.Scene) {
     const material = (apron.material as THREE.Material).clone()
     material.side = THREE.DoubleSide
     apron.material = material
+    // The apron continues beneath i_food/27 at precisely the same height.
+    // Lower its level section only; keep the tile, furniture and decals in place.
+    const p=apron.geometry.getAttribute('position')
+    for(let i=0;i<p.count;i++) {
+      const y=p.getY(i)*apron.scale.y+apron.position.y
+      if(Math.abs(y-SHOP_Y)<.001) p.setY(i,p.getY(i)-.012/apron.scale.y)
+    }
+    p.needsUpdate=true
   }
-  // Mirrored scenery under the tiles belonged to the guide's custom reflection pass.
-  for (const id of [23,25,29,32,34]) scene.getObjectByName(`STUDIO/i_food/${id}`)?.removeFromParent()
+  // Mirrored scenery and the opaque black contact cards (30) from the guide.
+  for (const id of [23,25,29,30,32,34]) scene.getObjectByName(`STUDIO/i_food/${id}`)?.removeFromParent()
   const glass = scene.getObjectByName('STUDIO/i_food/26') as THREE.Mesh | undefined
   if (glass) {
     // Slide one panel behind the neighbouring fixed pane, leaving both jambs in place.

@@ -43,7 +43,7 @@
 .lift-controls header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--crimson); font-size: 14px; }
 .lift-controls header span { color: var(--ink-2); white-space: nowrap; font-size: 13px; }
 .lift-controls h2 { margin: 8px 0 18px; font-size: 23px; }
-.lift-controls section { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+.lift-controls section { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 9px; }
 .lift-controls button {
   color: var(--ink);
   background: white;
