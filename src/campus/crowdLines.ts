@@ -40,6 +40,18 @@ const CHAT_LINES: Record<CampusZone, readonly ChatLine[]> = {
   ],
 }
 
+// 追加台灣校園日常的隨機閒聊；放在舊索引後，舊 cue 與舊測試仍完全不變。
+const EXTRA_CHAT_LINES: readonly ChatLine[] = [
+  [t('你有看到我的學生證嗎？'), t('有，在你手上；它比你更早到教室。')],
+  [t('報告做到第幾版了？'), t('檔名已經 final_final_真的最後版 了。')],
+  [t('這堂課要分組，我們先假裝熟嗎？'), t('可以，我的專長是點頭和準時消失。')],
+  [t('誰把我的傘拿走了？'), t('先別急，校園的傘都有交換學生身分。')],
+  [t('你跑這麼快是要趕課還是趕人生？'), t('兩個都趕，所以水壺先替我喘。')],
+  [t('借一下充電線，手機剩百分之三。'), t('可以，但它比我的期末成績還脆弱。')],
+  [t('你有搶到熱門課嗎？'), t('我搶到登入頁，四年來第一次這麼接近夢想。')],
+  [t('便當要不要加辣？'), t('加，辣到我忘記下午有報告就好。')],
+]
+
 const ROLE_REPLIES: Record<CampusRole, readonly string[]> = {
   student: [
     t('你也遲到喔？那我就用走的。'),
@@ -105,7 +117,9 @@ export function campusChat(
 ): readonly [string, string] {
   if (firstIdentity === 'teacher') return secondIdentity === 'teacher' ? facultyTalk.teacher : facultyTalk.asks
   if (secondIdentity === 'teacher') return facultyTalk.answers
-  return CHAT_LINES[zone][Math.trunc(variant) % CHAT_LINES[zone].length]!
+  const original = CHAT_LINES[zone]
+  const n = Math.trunc(variant)
+  return n < original.length ? original[n]! : EXTRA_CHAT_LINES[n % EXTRA_CHAT_LINES.length]!
 }
 
 export function campusReply(role: CampusRole, zone: CampusZone, variant: number): string {
@@ -115,4 +129,15 @@ export function campusReply(role: CampusRole, zone: CampusZone, variant: number)
 
 export function campusText(key: keyof typeof CAMPUS_TEXT): string {
   return CAMPUS_TEXT[key]
+}
+
+const ITEM_HIT_LINES = [
+  t('欸！這不是躲避球課，先把東西收好啦！'),
+  t('誰的午餐飛過來了？我還沒點餐欸！'),
+  t('我只是路過，不是你的投球捕手！'),
+  t('命中是命中，但這球沒有學分喔！'),
+] as const
+
+export function campusItemHit(variant: number): string {
+  return ITEM_HIT_LINES[Math.abs(Math.trunc(variant)) % ITEM_HIT_LINES.length]!
 }

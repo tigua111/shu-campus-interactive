@@ -17,13 +17,13 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
 .ph-shell {
   --ph-blue:#4253d8; --ph-ink:#181e3c; --ph-muted:#646d87;
   position:fixed; inset: var(--ph-y,0px) 0 auto; margin:0 auto; top:calc(var(--ph-y,0px) + var(--ph-vh,100dvh)/2);
-  transform:translateY(-50%); padding:0; width:min(362px,96vw); height:min(688px,var(--ph-vh,100dvh) - 26px);
+  transform:translateY(-50%); padding:0; width:min(352px,88vw); height:min(654px,var(--ph-vh,100dvh) - 44px);
   max-width:none; max-height:none; background:#fafbff; color:var(--ph-ink); border:7px solid #0b0d15; border-radius:42px;
-  box-shadow:0 0 0 2px #858a99,0 0 0 4px #242838,0 22px 65px #05081ab0; overflow:hidden;
+  box-shadow:0 0 0 2px #858a99,0 0 0 4px #242838,0 22px 65px #05081ab0; overflow:visible;
   font:500 15px/1.4 var(--tc); user-select:none; -webkit-user-select:none; overscroll-behavior:contain;
 }
 .ph-shell[open] { display:flex; flex-direction:column; }
-.ph-shell::backdrop { background:#070e2859; backdrop-filter:blur(5px); }
+.ph-shell::backdrop { background:#070e2829; backdrop-filter:blur(1.5px); }
 .ph-shell button { touch-action: manipulation; }
 .ph-shell button:focus-visible { outline:3px solid #879aff; outline-offset:-3px; }
 .ph-shell button:active { scale:.97; }
@@ -102,12 +102,12 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
   .ph-clock { gap:6px; } .ph-clock article { padding:14px 6px; }
 }
 @media(orientation:landscape) and (max-height:560px) {
-  .ph-shell { width:min(620px,100vw - 30px - var(--safe-l) - var(--safe-r)); height:min(371px,var(--ph-vh,100dvh) - 20px); border-radius:30px; border-width:6px; }
+  .ph-shell { width:min(590px,81vw); height:min(356px,var(--ph-vh,100dvh) - 38px); border-radius:30px; border-width:6px; }
   .ph-status { height:26px; margin:0 19px; }
   .ph-shell:not([data-app=home]) .ph-status { display:none; }
   .ph-shell .ph-bar { width:31%; }
-  .ph-home { display:grid; grid-template-columns:42% 1fr; padding:0 6% 0 1%; align-items:center; gap:4%; }
-  .ph-home nav { gap:clamp(8px,5vh,20px) 0; padding:12px 6px; border:1px solid #fffeff2b; border-radius:26px; background:#0a295444; backdrop-filter:blur(12px); }
+  .ph-home { display:grid; grid-template-columns:36% 1fr; padding:0 6% 0 1%; align-items:center; gap:4%; }
+  .ph-home nav { grid-template-columns:repeat(4,1fr); gap:clamp(8px,5vh,20px) 0; padding:12px 6px; border:1px solid #fffeff2b; border-radius:26px; background:#0a295444; backdrop-filter:blur(12px); }
   .ph-home button i { width:clamp(38px,15vh,56px); }
   .ph-shell[data-app=home] .ph-head { right:3px; top:24px; }
   .ph-home time { font-size:min(11vw,64px); }
@@ -116,9 +116,9 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
   .ph-shell .ph-calc button { font-size:18px; }
   .ph-clock article { width:54%; }
 }
-/* 相機直接透出原本的 WebGL 畫面，控制鍵不會被拍進照片。 */
-.ph-shell[data-app=camera] { width:100vw; height:100dvh; inset:0; transform:none; margin:0; background:transparent; box-shadow:none; border:0; border-radius:0; color:white; }
-.ph-shell[data-app=camera]::backdrop { background:transparent; backdrop-filter:none; }
+/* 使用遊戲即時畫面取景，控制鍵不會被拍進照片。 */
+.ph-shell[data-app=camera] { background:#111522; color:white; }
+
 .ph-shell[data-app=camera] :is(.ph-status,.ph-head,.ph-bar) { display:none; }
 .ph-view { position:absolute; inset:0; touch-action:none; cursor:grab; }
 .ph-view:active { cursor:grabbing; }
@@ -140,10 +140,92 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
 .ph-shell .ph-zoom button { width:40px; height:40px; border-radius:50%; font:600 14px var(--num); }
 .ph-shell .ph-zoom button[aria-pressed=true] { color:#ffde73; background:#ffffff36; }
 .ph-shell[data-app=camera] .ph-toast { bottom:calc(180px + var(--safe-b)); }
-@media(orientation:landscape) {
+@media(orientation:landscape) and (max-height:560px) {
   .ph-controls { top:50%; left:auto; right:calc(20px + var(--safe-r)); transform:translateY(-50%); flex-direction:column-reverse; bottom:auto; gap:clamp(10px,6vh,32px); }
   .ph-zoom { bottom:calc(16px + var(--safe-b)); }
   .ph-cam-top { right:calc(103px + var(--safe-r)); }
   .ph-cam-top span { left:calc(50% + 44px); }
   .ph-shell[data-app=camera] .ph-toast { bottom:calc(83px + var(--safe-b)); }
+}
+
+/* 第一人稱握持：手機由畫面下方抬起，手掌只包住機身邊緣，不吃掉 app 內容。 */
+.ph-shell[open]:not([data-app=camera]) {
+  animation:ph-phone-rise .42s cubic-bezier(.2,.8,.2,1) both;
+}
+.ph-shell[data-app=camera][open] { animation:none; }
+@keyframes ph-phone-rise {
+  from { opacity:0; transform:translateY(calc(-50% + 22vh)) rotate(1.2deg) scale(.94); filter:brightness(.84); }
+  to { opacity:1; transform:translateY(-50%) rotate(0) scale(1); filter:none; }
+}
+.ph-screen,.ph-status,.ph-head,.ph-bar { position:relative; z-index:1; }
+.ph-head,.ph-bar { z-index:3; }
+.ph-home [data-app-id=ranks] i { color:white;background:linear-gradient(145deg,#ffbc57,#f66a4e 63%,#c12a4f) }
+.ph-home [data-app-id=ranks] { grid-column:2; }
+.ph-shell[data-app=camera] .ph-screen {border-radius:inherit}
+.ph-cam-top span { max-width:43%; text-overflow:ellipsis; overflow:hidden; font-size:12px; }
+.ph-hand { position:absolute;inset:0;pointer-events:none;z-index:3;--skin:#d69472;--rim:#904935;--grip:clamp(46px,8.8vmin,70px) }
+.ph-cuff {position:absolute;right:calc(-1.53 * var(--grip));bottom:calc(-3.05 * var(--grip));width:calc(var(--grip)*1.9);height:calc(var(--grip)*4);background:linear-gradient(95deg,#70293d,#a14a54 50%,#641b2c);transform:rotate(-22deg);border-top:12px solid #efdcbd;border-radius:24%;box-shadow:inset 0 6px 8px #6a393650}
+.ph-palm {position:absolute;right:calc(-1.25 * var(--grip));bottom:-4%;width:calc(var(--grip)*1.19);height:54%;border-radius:40% 65% 39% 32%;background:linear-gradient(106deg,#774639 3%,var(--skin) 36%,#edb99b 80%,#b16a4e);box-shadow:inset -7px -14px 19px #93453659}
+.ph-finger {position:absolute;width:calc(var(--grip)*.8);height:calc(var(--grip)*.57);border-radius:50% 40% 52% 45%;background:linear-gradient(160deg,#ffdcbe,#da997d 58%,#995342);box-shadow:inset -5px -3px 7px #7f382455,1px 4px 7px #34172055}
+.ph-finger-left-1 {left:calc(-.85 * var(--grip));bottom:36%;transform:rotate(-12deg)}
+.ph-finger-left-2 {left:calc(-.89 * var(--grip));bottom:26%;transform:rotate(-6deg)}
+.ph-palm-left,.ph-cuff-left,.ph-finger-right-2 {display:none}
+.ph-finger-right-1 {right:calc(-.89 * var(--grip));height:calc(2.29 * var(--grip));width:calc(.79 * var(--grip));bottom:19%;border-radius:56% 49% 35% 30%;transform:rotate(-16deg);background:linear-gradient(107deg,#ffcfb2,#e9ab86 56%,#b97157);box-shadow:inset 5px 4px 6px #fee1cc88, -4px 3px 7px #411d2444}
+.ph-finger-right-1:after{content:'';position:absolute;left:14%;top:7%;width:64%;height:24%;background:linear-gradient(135deg,#ffdcca,#e4a893);border-radius:50% 50% 36% 36%;border-top:3px solid #ffdfc5;box-shadow:0 1px 3px #a15c4960}
+@media(orientation:landscape) and (max-height:560px){.ph-home [data-app-id=ranks]{grid-column:auto}.ph-shell .ph-home nav button{font-size:12px}.ph-home button i{width:clamp(36px,6vw,52px)}.ph-finger-left-1{bottom:38%}.ph-cam-top{top:12px;left:14px;right:96px}.ph-controls{right:16px}.ph-zoom{bottom:14px}}
+@media (max-height:610px) and (orientation:portrait){.ph-home nav{grid-template-columns:repeat(4,1fr);gap:10px 3px}.ph-home [data-app-id=ranks]{grid-column:auto}.ph-shell .ph-home nav button{font-size:12px}}
+@media (prefers-reduced-motion:reduce){.ph-shell[open]:not([data-app=camera]){animation:none}}
+
+/* 排行榜：一眼先看存活時間，再看本機紀錄與玩法。 */
+.ph-ranks {
+  height:100%; overflow:auto; padding:18px 18px 22px; color:#18213e;
+  background:linear-gradient(160deg,#f8faff 0%,#edf2ff 54%,#e0e8ff 100%);
+  scrollbar-width:thin;
+}
+.ph-ranks-intro { display:flex; align-items:center; gap:12px; margin:2px 0 10px; }
+.ph-ranks-icon {
+  display:grid; place-items:center; width:54px; height:54px; flex:none; border-radius:18px; color:#fff;
+  background:linear-gradient(145deg,#ffbd68,#f36b58 55%,#8a4fe0);
+  box-shadow:0 7px 16px #744b9c30, inset 0 1px 1px #fff8;
+}
+.ph-ranks-icon .ph-icon { width:29px; height:29px; stroke-width:2.2; }
+.ph-ranks h1 { margin:0; font-size:22px; letter-spacing:-.03em; }
+.ph-eyebrow { margin:0 0 1px; color:#66708c; font:700 10px/1 var(--num); letter-spacing:.12em; }
+.ph-ranks-copy { margin:0 0 14px; color:#65708e; font-size:13px; line-height:1.55; }
+.ph-ranks-list { display:grid; gap:7px; }
+.ph-rank-row {
+  display:grid; grid-template-columns:30px 1fr auto; align-items:center; gap:7px; min-height:48px;
+  padding:6px 10px; border:1px solid #dbe2f4; border-radius:15px; background:#ffffffc9;
+  box-shadow:0 3px 12px #4253d80a;
+}
+.ph-rank-row.is-best { border-color:#f3c56e; background:linear-gradient(105deg,#fff8e4,#fffdf7); }
+.ph-rank-number { color:#8993ad; font:700 12px var(--num); }
+.ph-rank-row.is-best .ph-rank-number { color:#d18c23; }
+.ph-rank-row strong { font:750 20px/1 var(--num); letter-spacing:-.03em; color:#273b9e; }
+.ph-rank-row time { color:#7d86a0; font:500 11px var(--num); white-space:nowrap; }
+.ph-ranks-empty { margin:16px 0; padding:18px 14px; border:1px dashed #abb7d6; border-radius:16px; color:#697593; text-align:center; font-size:13px; background:#ffffff80; }
+.ph-ranks-tip { display:grid; grid-template-columns:27px 1fr; gap:0 7px; margin-top:16px; padding:12px; border-radius:16px; color:#56627f; background:#d8e3ff99; }
+.ph-ranks-tip>span { grid-row:span 2; color:#4053c5; }.ph-ranks-tip .ph-icon { width:20px; height:20px; }
+.ph-ranks-tip strong { font-size:12px; color:#30429d; }.ph-ranks-tip p { margin:2px 0 0; font-size:12px; line-height:1.45; }
+
+/* 取景窗是原始 WebGL 畫布的 drawImage 複製；窗外仍露出遊戲世界。 */
+.ph-shell[data-app=camera] .ph-view {inset:0;display:block;width:100%;height:100%;background:#080b16}
+.ph-shell[data-app=camera] .ph-cam-top,.ph-shell[data-app=camera] .ph-controls,.ph-shell[data-app=camera] .ph-zoom { z-index:4; }
+.ph-shell[data-app=camera] .ph-grid { background:transparent; }
+@media(max-width:440px) {
+  .ph-ranks { padding:14px 13px 18px; }
+  .ph-ranks h1 { font-size:20px; }
+  .ph-rank-row strong { font-size:18px; }
+  .ph-rank-row time { font-size:10px; }
+}
+@media(max-height:600px) and (orientation:portrait) {
+  .ph-ranks { padding-top:8px; }.ph-ranks-copy { margin-bottom:8px; }
+  .ph-ranks-tip { margin-top:9px; padding:8px 10px; }
+}
+@media(orientation:landscape) and (max-height:560px) {
+
+  .ph-ranks { padding:10px 18px 12px; }
+  .ph-ranks-intro { margin:0 0 5px; }.ph-ranks-icon { width:44px; height:44px; border-radius:14px; }
+  .ph-ranks-copy { margin-bottom:7px; }.ph-rank-row { min-height:35px; padding:3px 9px; }
+  .ph-ranks-tip { margin-top:7px; padding:7px 10px; }
 }

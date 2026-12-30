@@ -39,3 +39,11 @@ export function adminFloor(x:number,z:number,feet?:number):number|null|undefined
   if (v< -8.52 && Math.abs(Math.abs(u+.02)-1.05)<.34) return null
   return 32.207
 }
+
+/** 行政樓正門內側的大廳範圍；不把前廊 v>=0 誤判成「進去後」。 */
+export function inAdminLobby(x:number,z:number,feet?:number): boolean {
+  if (adminFloor(x,z,feet) !== 32.207) return false
+  const dx=x+126.251, dz=z+15.6485
+  const v=s*dx+c*dz
+  return v < -0.28 && v > -9.5
+}

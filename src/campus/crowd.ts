@@ -42,7 +42,7 @@ function pavementLift(w: Walker) {
 // 同類型的零件共用一個 draw call。骨架只控制矩陣，不把整棵骨架掛到 scene。
 class CrowdRenderer {
   readonly group = new THREE.Group()
-  clerk?: THREE.Group
+  readonly extras: THREE.Group[] = []
   private readonly shapes = new Map<THREE.BufferGeometry, THREE.InstancedMesh>()
   private readonly actors = new Map<number, ReturnType<typeof makeCrowdActor>>()
   private readonly material = wardrobeMaterials()
@@ -61,7 +61,7 @@ class CrowdRenderer {
     this.shadow = new THREE.InstancedMesh(
       circle,
       new THREE.MeshBasicMaterial({ color: 0x332637, transparent: true, opacity: 0.21, depthWrite: false }),
-      limit + 1,
+      limit + 12,
     )
     this.shadow.frustumCulled = false
     this.shadow.count = 0
@@ -71,7 +71,7 @@ class CrowdRenderer {
     if (!(o instanceof THREE.Mesh)) return
     let mesh = this.shapes.get(o.geometry)
     if (!mesh) {
-      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), (this.limit + 1) * 4)
+      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), (this.limit + 12) * 4)
       mesh.frustumCulled = false
       mesh.count = 0
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -126,8 +126,8 @@ class CrowdRenderer {
       this.matrix.makeTranslation(x, groundY + SHADOW_EPSILON, z)
       this.shadow.setMatrixAt(this.shadow.count++, this.matrix)
     }
-    if (this.clerk?.visible) {
-      const actor = this.clerk
+    for (const actor of this.extras) {
+      if (!actor.visible) continue
       actor.updateMatrixWorld(true)
       actor.traverseVisible(this.collect)
       const { x, y, z } = actor.position
@@ -182,7 +182,26 @@ export class CampusCrowd {
   private talking: Walker | null = null
   private readonly voice = new CrowdVoice()
   setVoiceEnabled(on: boolean) { this.voice.enable(on) }
-  setClerk(root: THREE.Group) { this.graphics.clerk = root }
+  addActor(root: THREE.Group) { this.graphics.extras.push(root) }
+  setClerk(root: THREE.Group) { this.addActor(root) }
+  punchBike?: () => boolean
+  usingItem?: () => boolean
+  get swinging() { return this.progress >= 0 }
+  hitItem(from: THREE.Vector3, to: THREE.Vector3) {
+    const dx = to.x - from.x, dz = to.z - from.z
+    const length2 = Math.max(1e-8, dx*dx + dz*dz)
+    for (const w of this.visible) {
+      const t = THREE.MathUtils.clamp(((w.pos.x-from.x)*dx + (w.pos.z-from.z)*dz) / length2, 0, 1)
+      const height = lerp(from.y,to.y,t) - w.y - pavementLift(w)
+      if (height < 0.05 || height > (w.seated ? 1.32 : 1.87)) continue
+      if (Math.hypot(w.pos.x-from.x-dx*t, w.pos.z-from.z-dz*t) > .41) continue
+      this.sim.hitByItem(w,this.viewer)
+      this.lastHit=w.id
+      this.showImpact('hit',.18); this.vibrate(16); sfx.punchHit(.85)
+      return true
+    }
+    return false
+  }
   private readonly visible: Walker[] = []
   private gateView = false
   constructor(
@@ -205,7 +224,7 @@ export class CampusCrowd {
       this.showImpact('hurt', 0.38)
       this.vibrate(18)
     }
-    this.maxPeople = coarse ? 13 : 21
+    this.maxPeople = coarse ? 16 : 26
     this.graphics = new CrowdRenderer(this.maxPeople)
     this.graphics.group.visible = false
     world.scene.add(this.graphics.group)
@@ -324,7 +343,7 @@ export class CampusCrowd {
     return this.releaseSwing()
   }
   private beginSwing() {
-    if (!this.available || !this.canAct() || this.explorer.seated || this.explorer.room || this.progress >= 0) return false
+    if (!this.available || this.usingItem?.() || !this.canAct() || this.explorer.seated || this.explorer.room || this.progress >= 0) return false
     unlockAudio()
     this.progress = 0
     this.charging = true
@@ -414,7 +433,7 @@ export class CampusCrowd {
     this.chair.hidden = !canSit || (!this.seat && !e.seated)
     const label = e.seated ? actionText.stand : actionText.sit
     if (this.chair.lastChild!.textContent !== label) this.chair.lastChild!.textContent = label
-    this.punch.hidden = !this.available
+    this.punch.hidden = !this.available || !!this.usingItem?.()
     if (!this.available) {
       this.cancelSwing()
       this.flash = 0
@@ -439,7 +458,8 @@ export class CampusCrowd {
         if (!this.hitResolved && crossedHitFrame(previous, this.progress, this.hitAt)) {
           this.hitResolved = true
           const charged = this.attackDuration === HIT_FEEL.chargedDurationSeconds
-          const target = Math.abs(e.pitch) < 0.95 ? this.sim.strike(this.viewer, charged) : undefined
+          const target = this.punchBike?.() ? { id: -1 } :
+            Math.abs(e.pitch) < 0.95 ? this.sim.strike(this.viewer, charged) : undefined
           if (target) {
             this.lastHit = target.id
             this.showImpact('hit', 0.12)

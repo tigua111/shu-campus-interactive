@@ -7,11 +7,12 @@ import down from '../assets/clerk-down.mp3'
 import type { Explorer } from './explorer'
 import type { CampusCrowd } from './crowd'
 import { COS, SIN, SHOP_X, SHOP_Y, SHOP_Z, shopPoint, shopLocal } from './shopWalk'
-import { StoreCart, GOODS, local as l } from './storeCart'
+import { StoreCart, local as l } from './storeCart'
 import { createStoreGoods, type StoreSlot } from './storeGoods'
 import { makeFixtures } from './storeFixtures'
 import { makeStoreClerk } from './storeClerk'
 import { TILL, atTill, inside, crossedExit, ClerkRoute, dist, selectStock, type Spot } from './storeRoute'
+import { ChaseClock, formatRun } from './chaseRank'
 import { sfx, unlockAudio, voiceBus } from './sfx'
 
 const rotation=Math.atan2(SIN,COS)
@@ -33,7 +34,6 @@ const labels={
   full:l('購物籃已滿','购物篮已满','Basket full','かごがいっぱいです'),
   shelves:l('靠近貨架，對準商品','靠近货架，对准商品','Face an item on the shelf','棚の商品に照準を合わせる'),
   warning:l('離店前請先結帳','离店前请先结账','Pay before leaving','お会計をお忘れなく'),
-  eat:l('吃掉','吃掉','Eat','食べる'),drink:l('喝掉','喝掉','Drink','飲む'),
 }
 function setText(node:HTMLElement,str:string){if(node.textContent!==str)node.textContent=str}
 const wrap=(x:number)=>Math.atan2(Math.sin(x),Math.cos(x))
@@ -79,7 +79,11 @@ export class CampusStore {
   private locked=false
   private target=-1
   private action:'take'|'pay'|null=null
-  private consuming=false
+  readonly clock=new ChaseClock()
+  private timer=document.createElement('div')
+  private readout=document.createElement('b')
+  private clockLabel=document.createElement('span')
+  readonly buttons=document.createElement('div')
   private active=false
   constructor(scene:THREE.Scene,private e:Explorer,crowd:CampusCrowd,ui:HTMLElement,private blocked:()=>boolean,private voiceEnabled:()=>boolean) {
     this.root.position.set(SHOP_X,SHOP_Y,SHOP_Z);this.root.rotation.y=rotation
@@ -92,7 +96,9 @@ export class CampusStore {
     const bar=document.createElement('div');bar.className='seven-bar'
     const logo=document.createElement('b');logo.textContent='SEVEN SEVEN'
     bar.append(logo,this.money,this.subtotal)
-    const buttons=document.createElement('div');buttons.className='seven-buttons'
+    this.timer.className='seven-time';this.timer.hidden=true;this.timer.setAttribute('role','timer')
+    this.timer.append(this.clockLabel,this.readout);this.hud.append(this.timer)
+    const buttons=this.buttons;buttons.className='seven-buttons'
     for (const [button,key] of [[this.use,'F'],[this.undo,'Q']] as const) {
       button.type='button';button.dataset.store=key;button.innerHTML=`<kbd>${key}</kbd><span></span>`
       button.onclick=()=>this.act(key);buttons.append(button)
@@ -137,10 +143,6 @@ export class CampusStore {
       if(cart.pending.length&&inside(p)){
         const item=cart.putBack()!
         this.tip(`${labels.back} ${item.name}`);sfx.blip()
-      }else if(!cart.pending.length&&this.consuming&&cart.owned.length) {
-        this.receiptUntil=0
-        const sku=cart.owned.pop()!
-        this.tip(`${sku<4?labels.drink:labels.eat} ${GOODS[sku].name}`);sfx.blip()
       }
     } else if(this.action==='pay'&&atTill(p)&&cart.pending.length){
       const items=cart.pending.map(i=>cart.product(i)), amount=cart.total
@@ -177,11 +179,12 @@ export class CampusStore {
     this.target=can?this.pick(p):-1
     this.action=can&&atTill(p)&&n?'pay':this.target>=0?'take':null
     this.use.hidden=!this.action
-    this.consuming=can&&!n&&cart.owned.length>0
-    this.undo.hidden=!(can&&n||this.consuming)
-    if(!this.undo.hidden) {
-      const sku=cart.owned.at(-1)!
-      setText(this.undo.lastElementChild as HTMLElement,n?`${labels.back} ${cart.product(cart.pending[n-1]).name}`:`${sku<4?labels.drink:labels.eat} ${GOODS[sku].name}`)
+    this.undo.hidden=!(can&&n)
+    if(!this.undo.hidden) setText(this.undo.lastElementChild as HTMLElement,`${labels.back} ${cart.product(cart.pending[n-1]).name}`)
+    this.timer.hidden=!fighting
+    if(fighting) {
+      setText(this.clockLabel,phase==='chase'?l('逃跑中','逃跑中','On the run','逃走中'):l('被抓到了','被抓到了','Caught','捕まった'))
+      setText(this.readout,formatRun(this.clock.ms))
     }
     this.aim.hidden=this.target<0
     if(this.target>=0) {
@@ -206,16 +209,18 @@ export class CampusStore {
     this.locked=false;this.e.locked=false;this.e.camFx.dy=0;this.e.camFx.roll=0
   }
   private clear(){
-    this.release();this.stopVoice();this.route.reset();this.cart.reclaim();this.fixtures.total(0)
+    this.release();this.stopVoice();this.clock.cancel();this.route.reset();this.cart.reclaim();this.fixtures.total(0)
     this.saying=this.receiptUntil=this.hintUntil=0;this.active=false;this.hud.hidden=true
     document.body.classList.remove('in-seven');this.previous=undefined
   }
   private pursue(dt:number,p:Spot) {
     const {e,route}=this,old=route.phase
+    if(old==='chase')this.clock.step(dt)
     route.update(dt,p)
     const phase=route.phase,t=route.timer
     if(phase==='punch') {
       if(old!=='punch'){
+        this.clock.caught()
         e.stand();e.releaseControls();e.locked=true;this.locked=true;sfx.whoosh(true)
       }
       if(!e.reducedMotion){
@@ -260,7 +265,7 @@ export class CampusStore {
     this.time+=dt
     this.clerk.root.visible=true
     if(this.previous&&cart.pending.length&&route.phase==='till'&&crossedExit(this.previous,p)) {
-      route.trigger(p);this.say('chase')
+      route.trigger(p);this.clock.start();this.say('chase')
     }else if(inside(p)&&(!this.previous||!inside(this.previous))&&this.time>=this.greetingAfter&&route.phase==='till'){
       this.say('welcome');this.greetingAfter=this.time+12
     }

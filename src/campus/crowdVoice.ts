@@ -35,6 +35,12 @@ interface Line {
   seen: number
   audio?: AudioBufferSourceNode
   gain?: GainNode
+  speech?: SpeechSynthesisUtterance
+}
+
+function speechEngine(): SpeechSynthesis | null {
+  if (typeof window === 'undefined' || typeof window.speechSynthesis?.speak !== 'function') return null
+  return window.speechSynthesis
 }
 
 export class CrowdVoice {
@@ -58,6 +64,9 @@ export class CrowdVoice {
   stop() {
     const line = this.active
     this.active = null // also invalidates any fetch/decode still in progress
+    if (line?.speech) {
+      try { speechEngine()?.cancel() } catch { /* speech cancellation is optional */ }
+    }
     if (!line?.audio || !line.gain) return
     const now = line.audio.context.currentTime
     line.gain.gain.setTargetAtTime(0, now, 0.006)
@@ -104,10 +113,33 @@ export class CrowdVoice {
     // Don't chop one reaction into three fragments during the short counter animation.
     if (prev && prev.who === w && w.conflict && prev.audio && time - prev.start < 1.25 && time - w.conflict.start > 0.1) return
     const cue = voiceCue(w)
-    if (!cue?.url) return
     this.stop()
     const line: Line = { who: w, text: w.text, level, start: time, seen: time }
     this.active = line
+    if (!cue?.url) {
+      const speech = speechEngine()
+      if (!speech || typeof window.SpeechSynthesisUtterance !== 'function') {
+        this.active = null
+        return
+      }
+      try {
+        const utterance = new window.SpeechSynthesisUtterance(line.text)
+        utterance.lang = 'zh-TW'
+        utterance.rate = 1.06
+        utterance.pitch = 1
+        utterance.volume = Math.min(1, Math.max(0, line.level))
+        line.speech = utterance
+        utterance.onend = utterance.onerror = () => {
+          if (this.active !== line) return
+          this.active = null
+          this.history.set(w.id, { text: line.text, time })
+        }
+        speech.speak(utterance)
+      } catch {
+        if (this.active === line) this.active = null
+      }
+      return
+    }
     const ctx = bus.context
     this.buffer(cue.url, ctx).then(buffer => {
       if (this.active !== line) return

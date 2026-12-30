@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { GOODS } from '../src/campus/storeCart'
+import { SHELF_GOODS } from '../src/campus/storeCart'
 import { SHOP_SHELF_FOOTPRINTS } from '../src/campus/shopDisplay'
 import { createStoreGoods } from '../src/campus/storeGoods'
 
@@ -25,7 +25,7 @@ describe('便利店五座貨架與商品模型', () => {
     expect(goods.root.scale.toArray()).toEqual([1, 1, 1])
     expect(goods.slots.length).toBeGreaterThan(300)
     expect(new Set(goods.slots.map(slot => slot.side))).toEqual(new Set([-1, 1]))
-    expect(new Set(goods.slots.map(slot => slot.sku))).toEqual(new Set(GOODS.map((_, index) => index)))
+    expect(new Set(goods.slots.map(slot => slot.sku))).toEqual(new Set(SHELF_GOODS.map((_, index) => index)))
     expect(new Set(goods.slots.map(slot => slot.rack))).toEqual(new Set([0, 1, 2, 3, 4]))
   })
 

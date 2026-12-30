@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { StoreCart, GOODS } from '../src/campus/storeCart'
+import { StoreCart, SHELF_GOODS } from '../src/campus/storeCart'
 import { TILL, atTill, crossedExit, inside, ClerkRoute, selectStock } from '../src/campus/storeRoute'
 import { SHOP_Y, shopPoint, lowerShop } from '../src/campus/shopWalk'
 import { makeFixtures } from '../src/campus/storeFixtures'
@@ -14,7 +14,7 @@ const basket=()=>{
 
 describe('SEVEN SEVEN 購物',()=>{
   it('價格對應實體商品；同一件不重複加入，放回恢復原位',()=>{
-    expect(GOODS.map(p=>p.price)).toEqual([20,25,35,30,35,49,39,29])
+    expect(SHELF_GOODS.map(p=>p.price)).toEqual([20,25,35,30,35,49,39,29])
     const {cart,visible}=basket()
     expect(cart.take(0)).toBe(true);expect(cart.take(0)).toBe(false);expect(cart.take(-1)).toBe(false)
     cart.take(1);expect(cart.total).toBe(45);cart.putBack();expect(cart.total).toBe(20)

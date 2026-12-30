@@ -11,6 +11,10 @@ import type { Vec2 } from './data'
 
 /** 言論廣場成舍我銅像（world.ts obj:yanlun-statue）：位置與朝向，正面＝本地 +z */
 export const STATUE = { x: -56, z: -47, yaw: 0.5 }
+/** 抗議講者的實拍觸發點：銅像正面前方 4.4 m，正面＝本地 +z。 */
+export const RALLY_SPOT = { x: STATUE.x + Math.sin(STATUE.yaw) * 4.4, z: STATUE.z + Math.cos(STATUE.yaw) * 4.4 }
+export const RALLY_CALL = '還我系辦系祕'
+export const RALLY_SIGN = '捨我其誰 守護世新'
 /** 投影輪播文字（使用者 2026-10-10 指定） */
 export const PROJECTION_LINES = ['ＫＴＶ大學', '你再問一次 我還是會回答一樣的', '剪映大學', '噴泉大學', '沒有ＰＲ可以用剪映啊', '美圖秀秀大學', '沒系辦大學', '我們不是adobe的股東', 'canva大學']
 
@@ -256,6 +260,25 @@ function placard(text: string, color: string): THREE.Group {
   g.add(stick, board)
   return g
 }
+function megaphone(): THREE.Group {
+  const g = new THREE.Group()
+  const body = lambert(0xd8d6c9)
+  const dark = lambert(0x272b31)
+  const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.085, 0.3, 12), body)
+  horn.rotation.x = Math.PI / 2
+  horn.position.z = 0.12
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.018, 6, 12), dark)
+  rim.position.z = 0.27
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.18, 0.075), dark)
+  grip.position.set(0, -0.14, 0.03)
+  const button = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.05), lambert(0xb3121f))
+  button.position.set(0.052, -0.03, 0.06)
+  const cone = new THREE.Mesh(new THREE.CircleGeometry(.176,16),dark)
+  cone.position.z=.273
+  g.add(horn, rim, grip, button, cone)
+  g.userData.role = 'rally-megaphone'
+  return g
+}
 function addProtest(ctx: PlazaCtx, out: StoryProps): void {
   const { f, l, at } = statueFrame()
   const yaw = yawFacing(f.x, f.z)
@@ -269,13 +292,15 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
     const speaker = makePerson({ scale: 0.86, shirt: 0xb8282f, pants: 0x22252b, shoes: 0x2b2b2b, hair: 0x1a1512 })
     speaker.root.position.set(c.x, y + 0.45, c.z)
     speaker.root.rotation.y = yaw
-    // 左手拿著講稿
-    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.29), new THREE.MeshLambertMaterial({ color: 0xf7f5ee, side: THREE.DoubleSide }))
-    paper.position.set(0, -0.1, 0.06)
-    paper.rotation.set(-0.9, 0, 0)
-    speaker.handL.add(paper)
-    speaker.shoulderL.rotation.x = -0.95
-    speaker.elbowL.rotation.x = -1.0
+    // 中間人物改為右手持喇叭；左手仍抬起作為喊話姿勢。
+    const horn = megaphone()
+    horn.position.set(0, -.13, .022)
+    horn.rotation.x = 2.64
+    speaker.handR.add(horn)
+    speaker.shoulderR.rotation.x = -1.9
+    speaker.elbowR.rotation.x = -0.3
+    speaker.shoulderL.rotation.x = -1.2
+    speaker.elbowL.rotation.x = -0.9
     ctx.scene.add(speaker.root)
     const side = (lat: number, st: { shirt: number; pants: number; hair: number }, text: string, color: string) => {
       const p = at(4.1, lat)
@@ -293,30 +318,46 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
       ctx.obstacles.push({ x: p.x, z: p.z, r: 0.4 })
       return pr
     }
-    const left = side(-1.45, { shirt: 0x26282d, pants: 0x3b4a66, hair: 0x15110f }, '還我試拍檔期', '#b3121f')
-    const right = side(1.45, { shirt: 0x3e5f8a, pants: 0x2a2c30, hair: 0x2a1f19 }, '荒謬世新大學', '#16181c')
+    const left = side(-1.45, { shirt: 0x26282d, pants: 0x3b4a66, hair: 0x15110f }, '捨我其誰', '#b3121f')
+    const right = side(1.45, { shirt: 0x3e5f8a, pants: 0x2a2c30, hair: 0x2a1f19 }, '守護世新', '#16181c')
+    // 前方錯開兩排圍觀者，全部朝向講者；不放在講者正前方的中軸線，避免遮住喇叭與台詞。
+    for (const [fw, lat, st] of [
+      [6.65, -2.2, { shirt: 0x7a4c3a, pants: 0x303b52, hair: 0x211a18 }],
+      [6.65, 2.2, { shirt: 0x4c6c5d, pants: 0x2d3038, hair: 0x161515 }],
+      [7.75, -1.05, { shirt: 0xc27b32, pants: 0x272a30, hair: 0x2d2019 }],
+      [7.75, 1.05, { shirt: 0x6b5e91, pants: 0x3b3a42, hair: 0x1d1716 }],
+    ] as const) {
+      const q = at(fw, lat)
+      const watcher = makePerson({ ...st, scale: 0.8, shoes: 0x303030 })
+      watcher.root.position.set(q.x, groundHeight(q.x, q.z), q.z)
+      watcher.root.rotation.y = yawFacing(-f.x, -f.z)
+      watcher.head.rotation.y = lat < 0 ? 0.08 : -0.08
+      watcher.shoulderL.rotation.x = -0.22
+      watcher.shoulderR.rotation.x = -0.22
+      ctx.scene.add(watcher.root)
+    }
     for (const pr of [speaker, left, right]) pr.root.traverse(o => (o.castShadow = true))
     ctx.obstacles.push({ x: c.x, z: c.z, r: 0.45 })
     const bubbleAnchor = new THREE.Object3D()
     // 泡泡放在講者右上方，不擋住後方海報
-    bubbleAnchor.position.set(-0.75, 2.2, 0)
+    bubbleAnchor.position.set(-1.95, 2.2, 0)
     speaker.root.add(bubbleAnchor)
     out.protest = { speaker, left, right, bubbleAnchor }
   })
   // 銅像後方的海報看板（立柱＋紙本海報）
-  ctx.capture('obj:yanlun-poster', '銅像後方海報「荒謬世新大學，還我試拍檔期」', () => {
-    // 緊貼銅像後方、比樹冠低（兩側樹冠下緣約 3.5 m，海報中心 3.2 m）
-    const c = at(-2.1, 0)
+  ctx.capture('obj:yanlun-poster', `銅像後方海報「${RALLY_SIGN}」`, () => {
+    // 站到測繪版木牆前方，在人群與銅像之間保留清晰的視線。
+    const c = at(2.8, 0)
     const y = groundHeight(c.x, c.z)
     const g = new THREE.Group()
     const pole = lambert(0x1d1f22)
     for (const sx of [-1.85, 1.85]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 4.05, 0.09), pole)
-      m.position.set(sx, 2.025, -0.06)
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 4.45, 0.09), pole)
+      m.position.set(sx, 2.225, -0.06)
       g.add(m)
     }
     const backer = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.75, 0.05), lambert(0x2c2e31))
-    backer.position.set(0, 3.2, -0.06)
+    backer.position.set(0, 3.58, -0.06)
     const tex = canvasTexture(1024, 448, x => {
       x.fillStyle = '#f6f1e4'
       x.fillRect(0, 0, 1024, 448)
@@ -337,19 +378,19 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
         x.restore()
       }
       x.fillStyle = '#b3121f'
-      fitText(x, ['荒謬世新大學，'], 512, 140, 900, 170)
+      fitText(x, ['捨我其誰'], 512, 140, 900, 170)
       x.fillStyle = '#17181b'
-      fitText(x, ['還我試拍檔期'], 512, 315, 900, 170)
+      fitText(x, ['守護世新'], 512, 315, 900, 170)
     })
     // 背光面也看得清楚：以同一張貼圖做微弱自發光
     const poster = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.55), new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35 }))
-    poster.position.set(0, 3.2, -0.03)
+    poster.position.set(0, 3.58, -.018)
     g.add(backer, poster)
     g.traverse(o => (o.castShadow = true))
     g.position.set(c.x, y, c.z)
     g.rotation.y = yaw
     ctx.scene.add(g)
-    for (const sx of [-2.35, 2.35]) ctx.obstacles.push({ x: c.x + l.x * sx, z: c.z + l.z * sx, r: 0.15 })
+    for (const sx of [-1.85, 1.85]) ctx.obstacles.push({ x: c.x + l.x * sx, z: c.z + l.z * sx, r: 0.15 })
   })
 }
 

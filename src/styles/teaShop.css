@@ -1,0 +1,127 @@
+#ui > .tea-shop-menu {
+  --tea-ink: #173330;
+  --tea-deep: #122826e8;
+  --tea-paper: #fff8e6;
+  --tea-gold: #f1c86f;
+  --tea-mint: #a8d5bd;
+  position: fixed;
+  z-index: 28;
+  left: 50%;
+  bottom: calc(var(--safe-b, 0px) + 25px);
+  display: grid;
+  grid-template-columns: minmax(190px, 315px);
+  gap: 7px;
+  min-width: min(315px, calc(100vw - 28px));
+  padding: 13px 14px 12px;
+  transform: translateX(-50%);
+  border: 1px solid #ffefbf80;
+  border-radius: 18px;
+  color: var(--tea-paper);
+  background: linear-gradient(145deg, #173b39f4, var(--tea-deep));
+  box-shadow: 0 9px 32px #0b191866, inset 0 1px #fff9;
+  font: 650 14px/1.35 var(--tc, system-ui, sans-serif);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tea-shop-menu[hidden] { display: none !important; }
+.tea-shop-title { color: var(--tea-gold); font-size: 18px; letter-spacing: .08em; }
+.tea-shop-subtitle { color: #f9e7ba; font-size: 12px; font-weight: 500; }
+.tea-shop-items { display: grid; gap: 4px; margin-top: 3px; }
+.tea-shop-item,
+.tea-shop-buy {
+  min-height: 37px;
+  border: 1px solid #d7edda4c;
+  border-radius: 11px;
+  color: var(--tea-paper);
+  background: #0e2423a8;
+  font: inherit;
+  text-align: left;
+  touch-action: manipulation;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.tea-shop-item {
+  display: grid;
+  grid-template-columns: 23px 1fr auto;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 7px;
+}
+.tea-shop-item kbd,
+.tea-shop-buy kbd {
+  display: inline-grid;
+  min-width: 21px;
+  height: 21px;
+  place-items: center;
+  border: 1px solid #f1c86f99;
+  border-radius: 6px;
+  color: var(--tea-gold);
+  background: #193b38;
+  font: 800 12px/1 var(--num, ui-monospace, monospace);
+}
+.tea-shop-item b { color: var(--tea-gold); font: 750 13px var(--num, ui-monospace, monospace); }
+.tea-shop-item.is-selected,
+.tea-shop-item:hover,
+.tea-shop-item:focus-visible { border-color: var(--tea-gold); background: #326257b8; outline: none; }
+.tea-shop-item:active,
+.tea-shop-buy:active { transform: scale(.985); }
+.tea-shop-buy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+  color: var(--tea-ink);
+  background: linear-gradient(135deg, #f5d27b, #e6b75b);
+  font-weight: 800;
+  text-align: center;
+}
+.tea-shop-buy kbd { color: var(--tea-ink); border-color: #17333050; background: #fff3cd99; }
+.tea-shop-greeting,
+.tea-shop-hint { min-height: 18px; font-size: 12px; font-weight: 550; text-align: center; }
+.tea-shop-greeting { color: #fff1c5; }
+.tea-shop-hint { color: #f2d99b; }
+.tea-shop-hint.is-ok { color: var(--tea-mint); }
+.tea-shop-menu.is-greeting { border-color: #f1c86f; box-shadow: 0 9px 32px #0b191866, 0 0 0 2px #f1c86f24, inset 0 1px #fff9; }
+
+@media (max-width: 850px), (max-height: 540px) {
+  #ui > .tea-shop-menu {
+    bottom: calc(var(--safe-b, 0px) + 11px);
+    min-width: min(300px, calc(100vw - 20px));
+    padding: 9px 10px;
+    gap: 5px;
+    border-radius: 14px;
+    font-size: 12px;
+  }
+  .tea-shop-title { font-size: 15px; }
+  .tea-shop-item,
+  .tea-shop-buy { min-height: 34px; }
+  .tea-shop-item { padding: 4px 8px 4px 6px; }
+}
+
+@media (max-width: 575px) {
+  #ui > .tea-shop-menu { bottom: calc(var(--safe-b, 0px) + 8px); max-width: calc(100vw - 16px); }
+  .tea-shop-item kbd,
+  .tea-shop-buy kbd { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tea-shop-item:active,
+  .tea-shop-buy:active { transform: none; }
+}
+
+#ui > .tea-shop-menu {grid-template-columns:1fr auto;align-items:center;bottom:calc(var(--safe-b) + 84px);min-width:355px;padding:11px 14px;gap:5px}
+.tea-shop-items {grid-column:1/-1;grid-template-columns:repeat(3,1fr)}
+.tea-shop-item {display:flex;flex-wrap:wrap;gap:3px 6px;justify-content:center;align-items:center;padding:5px 8px;min-height:43px}
+.tea-shop-item span {white-space:nowrap}.tea-shop-item b {font-size:12px}.tea-shop-buy {display:none}
+.tea-shop-item.is-selected kbd::after {content:' / F'}
+.tea-shop-greeting,.tea-shop-hint {grid-column:1/-1}
+.tea-shop-menu:has(.tea-shop-hint:not([hidden])) .tea-shop-greeting,.has-touch .tea-shop-item kbd {display:none}
+#ui:has(.tea-shop-menu:not([hidden])) :is(.caption,.hint,.where),body:has(.tea-shop-menu:not([hidden])) #labels {visibility:hidden}
+@media (max-height:540px),(max-width:850px){
+ #ui > .tea-shop-menu {bottom:calc(var(--safe-b) + 56px);min-width:min(320px,94vw);max-width:96vw;padding:7px 10px;gap:2px}
+ .tea-shop-items {margin:0}.tea-shop-item {padding:3px 6px;min-height:38px}
+ .tea-shop-greeting,.tea-shop-hint {font-size:11px;min-height:14px}
+}

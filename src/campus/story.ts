@@ -3,7 +3,7 @@ import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { Explorer } from './explorer'
 import { GATE_OPEN_HALF, GATE_UF, frameToWorld } from './data'
 import { guardPoint } from './gateWalk'
-import { PROJECTION_LINES, drawProjection, type StoryProps } from './storyProps'
+import { PROJECTION_LINES, RALLY_CALL, drawProjection, type StoryProps } from './storyProps'
 import { CAR_L, CAR_W } from './car'
 import { sfx, unlockAudio, type Loop } from './sfx'
 import type { HitEffect, HitInfo, Milestone } from './car'
@@ -32,7 +32,7 @@ export const CAR_PROMPT = '按下左鍵砸車'
 export const CAR_LINE = '有錢不買adobe買豪車。'
 export const LIFT_PROMPT = '按Ｆ前往各系系辦'
 export const LIFT_REPLY = '噢抱歉，我忘記世新沒系辦'
-const SPEECH = ['荒謬世新大學！', '還我試拍檔期！', '還我試拍檔期！！', '荒謬世新大學！！']
+const SPEECH = [RALLY_CALL]
 
 /** 校門口「警衛線」：門洞往外 0.6 m；沒有放行前不得越過 */
 const { o: A, n: N, u: T } = GATE_UF
@@ -751,9 +751,9 @@ export class Story {
     if (!pt) return
     const sp = pt.speaker
     const beat = Math.max(0, Math.sin(t * 5.2))
-    sp.shoulderR.rotation.x = -1.9 - 0.7 * beat
-    sp.shoulderR.rotation.z = 0.35 + 0.25 * Math.sin(t * 2.6)
-    sp.elbowR.rotation.x = -0.3 - 0.5 * beat
+    sp.shoulderR.rotation.x = -1.22 - 0.07 * beat
+    sp.shoulderR.rotation.z = -0.23 + 0.045 * Math.sin(t * 2.6)
+    sp.elbowR.rotation.x = -1.45 - 0.06 * beat
     sp.body.rotation.x = 0.06 * Math.sin(t * 2.6)
     sp.head.rotation.x = -0.08 + 0.1 * beat
     sp.head.rotation.y = 0.35 * Math.sin(t * 0.9)
@@ -771,7 +771,7 @@ export class Story {
     if (this.bubble) {
       pt.bubbleAnchor.getWorldPosition(this.tmp)
       const near = this.explorer.mode === 'walk' && Math.hypot(this.tmp.x - p.x, this.tmp.z - p.z) < 18
-      this.bubble.visible = near
+      this.bubble.visible = near && !document.querySelector('[data-rally-event]:not([hidden])')
       if (near) {
         const line = SPEECH[Math.floor(t / 2.3) % SPEECH.length]
         if (this.bubble.element.textContent !== line) this.bubble.element.textContent = line

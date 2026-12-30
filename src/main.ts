@@ -17,6 +17,10 @@ import { Ui } from './ui/ui'
 import { StoryUI } from './ui/storyUi'
 import { Story } from './campus/story'
 import { CampusCrowd } from './campus/crowd'
+import { Carry } from './campus/carry'
+import { TeaShop } from './campus/teaShop'
+import { BikeEvent } from './campus/bikeEvent'
+import { RallyEvent } from './campus/rallyEvent'
 import { CampusStore, startInShop } from './campus/store'
 import { local } from './campus/storeCart'
 import { MobileShell } from './ui/mobile'
@@ -382,6 +386,19 @@ async function boot(): Promise<void> {
   const scatter = pipeline.enabled ? installThinScatter(world.scene, world.sun) : undefined
   const store = world.scene.userData.survey?.west ? new CampusStore(world.scene, explorer, crowd, uiRoot,
     () => paused() || cine.active || !!visits?.inside || !!story?.blocking || !!story?.equipped, () => settings.voice) : undefined
+  const addActor = (root: THREE.Group) => crowd.addActor(root)
+  const campusBlocked = () => paused() || cine.active || !!visits?.inside || !!story?.blocking || !!story?.equipped
+  const bikeNotice = document.createElement('div')
+  bikeNotice.className = 'bike-notice'
+  bikeNotice.hidden = true
+  bikeNotice.setAttribute('role', 'status')
+  uiRoot.append(bikeNotice)
+  const bike = new BikeEvent(world.scene, explorer, bikeNotice)
+  const rally = new RallyEvent(world.scene, explorer, uiRoot, () => settings.voice)
+  crowd.punchBike = () => bike.punch()
+  const carry = store && new Carry(world.scene, explorer, uiRoot, store, crowd, bike, campusBlocked)
+  const tea = store && new TeaShop(world.scene, explorer, uiRoot, store.cart, addActor,
+    () => campusBlocked() || store.cart.pending.length > 0 || !!carry?.view.busy, () => settings.voice)
   if (pipeline.enabled) {
     void installDaylight(renderer, world.scene).then(() => {
       if (world.scene.environment) {
@@ -470,9 +487,15 @@ async function boot(): Promise<void> {
       if (!visits?.inside) story?.update(dt)
     }
     visits?.update()
-    store?.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside, paused())
-    crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside,
+    const walking = u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside
+    const suspended = paused() || !!story?.blocking || document.hidden
+    store?.update(dt, walking, suspended)
+    tea?.update(dt, walking, suspended)
+    rally.update(dt, walking, suspended)
+    bike.update(dt, walking, suspended)
+    crowd.update(dt, walking,
       interrupted() || !!visits?.inside || (phone.open && !phone.takingPhoto))
+    carry?.update(dt, walking, suspended)
     if (mobileCull) {
       const walking = explorer.mode === 'walk' && !cine.active
       const cam = explorer.camera
@@ -581,7 +604,7 @@ async function boot(): Promise<void> {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, store, visits, pipeline, surfaces, scatter, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, store, tea, carry, phone, bike, rally, visits, pipeline, surfaces, scatter, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {

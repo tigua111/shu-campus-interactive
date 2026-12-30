@@ -1,0 +1,31 @@
+.seven-alert .seven-bar {display:none}
+.seven-time {position:absolute;left:50%;top:var(--top);transform:translateX(-50%);background:#271d20ed;color:#fff;border:1px solid #fff5;border-radius:12px;display:flex;align-items:center;gap:13px;white-space:nowrap;padding:6px 15px;box-shadow:var(--shade)}
+.seven-time span {font-size:.92em;font-weight:750}
+.seven-time span:before {content:'';display:inline-block;width:8px;height:8px;background:#ff593f;border-radius:50%;margin-right:8px}
+.seven-time b {font:700 22px/1.25 var(--num);letter-spacing:.04em;font-variant-numeric:tabular-nums;color:#ffda87}
+.seven-fall .seven-time span:before {background:#ffda87}
+#ui .carry {display:flex;align-items:center;justify-content:center;gap:6px;font:650 14px/1.25 var(--tc);color:#fff;pointer-events:none}
+#ui .carry[hidden],#ui .carry [hidden],#ui .carry-aim[hidden] {display:none!important}
+#ui > .carry {position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--safe-b));z-index:28}
+#ui .carry > span {padding:8px 13px;border-radius:20px;background:#102e2dcf;white-space:nowrap}
+#ui .carry button {box-sizing:border-box;background:#142b2be8;color:#fff;white-space:nowrap;border-radius:30px;border:1px solid #fffa;min-height:44px;padding:8px 15px;pointer-events:auto;touch-action:manipulation;font:inherit;box-shadow:0 3px 12px #12252426}
+#ui .carry kbd {font:750 13px var(--num);color:#ffdf91;margin-right:7px}
+#ui .carry button[data-carry=G] {background:#8e2929ed}
+#ui .carry button:active {transform:scale(.96)}
+#ui .seven-buttons:has([data-store=F]:not([hidden])) .carry > span,body.has-touch .carry kbd {display:none}
+#ui > .carry-aim {pointer-events:none;position:fixed;left:50%;top:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 3px #222;z-index:5}
+#ui:has(> .carry:not([hidden])) > .hint {visibility:hidden}
+@media (max-height:540px),(max-width:850px){
+  .seven-time {gap:9px;padding:4px 10px}.seven-time b {font-size:17px}
+  #ui > .carry {bottom:calc(8px + var(--safe-b))}
+  #ui .carry {gap:4px;font-size:12px}
+  #ui .carry button {min-width:42px;min-height:40px;padding:6px 10px}
+  #ui .carry > span {padding:6px 9px}
+  #ui .seven-buttons:has(.carry:not([hidden])) {max-width:76vw}
+}
+@media (max-width:575px){#ui .carry button {padding:5px 8px}#ui .seven-buttons .carry>span {display:none}}
+#ui > .bike-notice {position:fixed;z-index:23;left:50%;transform:translateX(-50%);bottom:calc(88px + var(--safe-b));pointer-events:none;color:#fff8df;background:#142724d9;border-left:4px solid #f4bf51;box-shadow:0 3px 10px #14272422;border-radius:9px;padding:8px 16px;font:650 15px/1.35 var(--tc);width:max-content;max-width:65vw;text-align:center}
+#ui > .bike-notice[hidden], #ui > .rally-event[hidden]{display:none!important}
+@media(max-height:540px),(max-width:850px){#ui > .bike-notice {bottom:calc(59px + var(--safe-b));font-size:12px;padding:6px 10px}#ui .rally-event {font-size:13px!important;padding:6px 11px!important}}
+#ui .carry kbd {color:#173732;background:#fff6df;border:none;padding:2px 5px;border-radius:5px}
+@media (min-width:960px) and (min-height:541px){body:not(.has-touch) #ui:has(.carry:not([hidden])) > .minimap-wrap,body.in-seven:not(.has-touch) #ui > .minimap-wrap {left:calc(16px + var(--safe-l));right:auto}}

@@ -4,8 +4,9 @@ import { CROWD_BODY_RADIUS, firstCircleHit, resolveCircleMotion } from './crowdC
 import { GATE_UF, frameToWorld, TRACK, groundHeight, walkHeight, type Vec2 } from './data'
 import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
-import { campusChat, campusReply, campusText, type CampusIdentity } from './crowdLines'
-import { bearing, deltaAngle, dist, Pavement, route, stops, trackPath, zone, type Stop } from './crowdNav'
+import { campusChat, campusItemHit, campusReply, campusText, type CampusIdentity } from './crowdLines'
+import { campusMoment, type CampusMomentScript } from './campusMoments'
+import { bearing, deltaAngle, dist, nearestStop, Pavement, route, stops, trackPath, zone, type Stop } from './crowdNav'
 
 // 每列是一群人的日常目的地，不是要依序播放的一段動畫。起始地、腳程、停留與交談各自不同。
 const groups: [number, Stop[], CampusRole?][] = [
@@ -29,6 +30,10 @@ const groups: [number, Stop[], CampusRole?][] = [
   [4, ['sports', 'lab', 'media', 'class']],
   [3, ['lab', 'class', 'sports'], 'filmer'],
   [5, ['fountain', 'bench', 'management', 'cafe', 'lawn']],
+  [3, ['entry', 'poster', 'bend', 'admin', 'class']],
+  [3, ['parking', 'books', 'library', 'forum', 'west']],
+  [3, ['stage', 'club', 'hall', 'bridge', 'tennis'], 'filmer'],
+  [3, ['fountain', 'bench', 'management', 'cafe', 'lawn']],
 ]
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 const turn = (a: number, b: number, step: number) => a + clamp(deltaAngle(b - a), -step, step)
@@ -43,6 +48,14 @@ interface Chat {
   second: Walker
   start: number
   lines: readonly [string, string]
+}
+type MomentPhase = 'approach' | 'talk' | 'leave'
+interface MomentState {
+  readonly script: CampusMomentScript
+  readonly first: Walker
+  readonly second: Walker
+  phase: MomentPhase
+  phaseAt: number
 }
 const BODY = 0.74, LEVEL = 0.92
 const PLAYER_RADIUS = BODY - CROWD_BODY_RADIUS
@@ -90,6 +103,7 @@ export class Walker {
   prevYaw = 0
   prevDistance = 0
   mate: Walker | null = null
+  moment: MomentState | null = null
   seated = false
   trips = 0
   constructor(
@@ -125,12 +139,17 @@ export class CrowdSim {
   private tickCount = 0
   private seed: number
   private alarmAt = -20
+  private readonly activeMoments: MomentState[] = []
+  private nextMomentAt = 7
+  private momentIndex = 0
+  moments = 0
   private random() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     return this.seed / 4294967296
   }
   constructor(obstacles: Obstacle[], seed = Date.now()) {
     this.seed = seed >>> 0
+    this.nextMomentAt = 5.5 + this.random() * 3.5
     this.pavement = new Pavement(obstacles)
     // 門外有兩位約好一起進校的同學，站在通行動線旁。從同一個目的地出發，錯開腳步。
     const pair: Stop[] = ['friends', 'poster', 'exit', 'dorm', 'wait']
@@ -245,6 +264,145 @@ export class CrowdSim {
     first.chat = second.chat = null
     first.text = second.text = ''
   }
+  private eventPath(w: Walker, target: Stop) {
+    try {
+      const path = route(nearestStop(w.pos), target)
+      return path.length ? path : [stops[target]]
+    } catch {
+      // 管院支線與主校園各自連通；隨機事件不硬穿越不存在的路段。
+      return null
+    }
+  }
+  private canMoment(w: Walker) {
+    return !w.moment && !w.conflict && !w.chat && !w.seated && !w.mate && w.role !== 'runner' &&
+      w.plan.length > 0 && w.freeAt <= this.time && w.reactUntil <= this.time &&
+      w.replyUntil <= this.time && w.helloUntil <= this.time
+  }
+  private momentRole(w: Walker, role: CampusRole) {
+    return w.role === role
+  }
+  private startMoment(first: Walker, second: Walker, script: CampusMomentScript, firstPath: Vec2[], secondPath: Vec2[]) {
+    this.part(first)
+    this.part(second)
+    const state: MomentState = { script, first, second, phase: 'approach', phaseAt: this.time }
+    first.moment = second.moment = state
+    for (const [w, path] of [[first, firstPath], [second, secondPath]] as const) {
+      w.path = path
+      w.targetIndex = 0
+      w.rest = 0
+      w.speed = 0
+      w.text = ''
+      w.freeAt = this.time + script.talkSeconds + 10
+      w.pose = 'walk'
+    }
+    this.activeMoments.push(state)
+    this.moments++
+  }
+  private tryStartMoment() {
+    if (this.people.length < 2 || this.time < this.nextMomentAt || this.activeMoments.length >= 3) return
+    const script = campusMoment(this.momentIndex++ + Math.floor(this.random() * 3))
+    const pool = this.people.filter((w) => this.canMoment(w))
+    let best: { first: Walker; second: Walker; firstPath: Vec2[]; secondPath: Vec2[]; score: number } | undefined
+    const origin = stops[script.from]
+    // Only one route calculation per candidate, not one per pair.
+    const paths = new Map(pool.map(w => [w, this.eventPath(w,script.meet)] as const))
+    for (const first of pool) {
+      if (!this.momentRole(first, script.actors[0])) continue
+      for (const second of pool) {
+        if (first === second || !this.momentRole(second, script.actors[1])) continue
+        if (script.actors[0] === script.actors[1] && first.id > second.id) continue
+        const firstPath = paths.get(first)
+        const secondPath = paths.get(second)
+        if (!firstPath || !secondPath) continue
+        const score = dist(first.pos, second.pos) + (dist(first.pos, origin) + dist(second.pos, origin)) * 0.035
+        if (!best || score < best.score) best = { first, second, firstPath, secondPath, score }
+      }
+    }
+    if (best) {
+      this.startMoment(best.first, best.second, script, best.firstPath, best.secondPath)
+      this.nextMomentAt = this.time + 9.5 + this.random() * 8
+    } else {
+      this.nextMomentAt = this.time + 3.5
+    }
+  }
+  private reached(w: Walker, target: Stop) {
+    return w.targetIndex >= w.path.length || dist(w.pos, stops[target]) < 0.72
+  }
+  private endMoment(state: MomentState) {
+    for (const w of [state.first, state.second]) {
+      w.moment = null
+      w.text = ''
+      w.freeAt = this.time + 6
+      const next = w.plan[(w.stopIndex + 1) % w.plan.length]!
+      const path = this.eventPath(w, next)
+      if (path) {
+        w.stopIndex = (w.stopIndex + 1) % w.plan.length
+        w.path = path
+        w.targetIndex = 0
+      } else {
+        this.depart(w)
+      }
+    }
+    const i = this.activeMoments.indexOf(state)
+    if (i >= 0) this.activeMoments.splice(i, 1)
+  }
+  private updateMoments() {
+    for (const state of [...this.activeMoments]) {
+      if (state.phase === 'approach' && this.reached(state.first, state.script.meet) && this.reached(state.second, state.script.meet)) {
+        state.phase = 'talk'
+        state.phaseAt = this.time
+        for (const w of [state.first, state.second]) {
+          w.rest = 0
+          w.speed = 0
+          w.text = ''
+        }
+      } else if (state.phase === 'talk' && this.time - state.phaseAt >= state.script.talkSeconds) {
+        state.phase = 'leave'
+        state.phaseAt = this.time
+        for (const [w] of [[state.first], [state.second]] as const) {
+          const path = this.eventPath(w, state.script.finish)
+          if (path) {
+            w.path = path
+            w.targetIndex = 0
+          }
+          w.rest = 0
+          w.text = ''
+          w.speed = 0
+        }
+      } else if (state.phase === 'leave' && this.reached(state.first, state.script.finish) && this.reached(state.second, state.script.finish)) {
+        this.endMoment(state)
+      }
+    }
+  }
+  private playMoment(w: Walker, viewer: Witness) {
+    const state = w.moment!
+    if (state.phase === 'talk') {
+      const first = state.first === w
+      const elapsed = this.time - state.phaseAt
+      const speaking = first ? elapsed < 2.45 : elapsed >= 2.62 && elapsed < state.script.talkSeconds - 0.2
+      const other = first ? state.second : state.first
+      w.speed = 0
+      w.gaze = 0
+      w.yaw = turn(w.yaw, bearing(w.pos, other.pos), STEP * 4.6)
+      w.pose = speaking ? state.script.poses[first ? 0 : 1] : 'listen'
+      w.text = speaking ? state.script.lines[first ? 0 : 1] : ''
+      return
+    }
+    if (state.phase === 'leave' && w.targetIndex >= w.path.length) {
+      w.speed = 0
+      w.pose = 'idle'
+      w.text = ''
+      return
+    }
+    this.move(w, viewer, dist(w.pos, viewer))
+  }
+  private cancelMoment(w: Walker) {
+    const state = w.moment
+    if (!state) return
+    state.first.moment = state.second.moment = null
+    const i = this.activeMoments.indexOf(state)
+    if (i >= 0) this.activeMoments.splice(i, 1)
+  }
   // 只處理玩家通過地形、劇情、樓梯與欄杆檢查後的這一段位移。
   // 與動態圓柱做掃掠；起點若因傳送重疊，仍可往外離開。
   constrain(from: Vec2, to: Vec2, floor: number, react = true) {
@@ -271,6 +429,7 @@ export class CrowdSim {
   }
   private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge', charged = false) {
     this.part(w)
+    this.cancelMoment(w)
     w.helloUntil = w.replyUntil = w.reactUntil = w.yieldUntil = 0
     w.freeAt = this.time + 8
     w.bumpAt = this.time + 4.5
@@ -308,6 +467,11 @@ export class CrowdSim {
     }
     if (target) this.provoke(target, v, 'hit', charged)
     return target
+  }
+  hitByItem(w: Walker, viewer: Witness): void {
+    if (!this.people.includes(w)) return
+    this.provoke(w, viewer, 'hit', true)
+    w.text = campusItemHit(w.id)
   }
   private shift(w: Walker, heading: number, distance: number) {
     const p = { x: w.pos.x + Math.sin(heading)*distance, z: w.pos.z + Math.cos(heading)*distance }
@@ -435,7 +599,11 @@ export class CrowdSim {
   }
   tick(viewer: Witness, enabled = true) {
     this.time += STEP
-    if (++this.tickCount % 6 === 0) this.encounter()
+    this.updateMoments()
+    if (++this.tickCount % 6 === 0) {
+      this.encounter()
+      this.tryStartMoment()
+    }
     for (const w of this.people) {
       w.snapshot()
       const d = dist(w.pos, viewer),
@@ -461,6 +629,10 @@ export class CrowdSim {
         w.speed = 0
         w.pose = w.seated ? 'sit' : this.time < w.replyUntil - 1.95 || this.time < w.helloUntil ? 'wave' : 'talk'
         if (!w.seated) w.yaw = turn(w.yaw, angle, STEP * 4.6)
+        continue
+      }
+      if (w.moment) {
+        this.playMoment(w, viewer)
         continue
       }
       w.text = ''
@@ -543,7 +715,7 @@ export class CrowdSim {
       fx = Math.sin(heading),
       fz = Math.cos(heading)
     let steer = 0,
-      pace = w.pace
+      pace = w.moment?.script.pace ?? w.pace
     if (w.mate) {
       const gap = dist(p, w.mate.pos)
       if (gap > 1.5 && gap < 9) pace *= dist(q, w.mate.pos) > dist(p, q) ? 0.78 : 1.13

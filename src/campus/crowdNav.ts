@@ -12,6 +12,18 @@ export const bearing = (p: Vec2, q: Vec2) => Math.atan2(q.x - p.x, q.z - p.z)
 export const deltaAngle = (x: number) => Math.atan2(Math.sin(x), Math.cos(x))
 const point = ([x, z]: number[]): Vec2 => ({ x, z })
 export const stops = Object.fromEntries(Object.entries(map.stops).map(([key, v]) => [key, point(v)])) as Record<Stop, Vec2>
+export function nearestStop(p: Vec2): Stop {
+  let best: Stop = Object.keys(stops)[0] as Stop
+  let bestDistance = Infinity
+  for (const key of Object.keys(stops) as Stop[]) {
+    const d = dist(p, stops[key])
+    if (d < bestDistance) {
+      best = key
+      bestDistance = d
+    }
+  }
+  return best
+}
 interface Edge {
   to: Stop
   path: Vec2[]

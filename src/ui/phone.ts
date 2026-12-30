@@ -4,11 +4,14 @@ import { glyph, iconNotice } from './phoneIcons'
 import { mountAlbum, storePhoto } from './phoneAlbum'
 import { mountMap } from './phoneMap'
 import { calculator, clock, notes, timeLabel } from './phoneTools'
+import { mountPhoneHand } from './phoneHand'
+import { mountRanks } from './phoneRanks'
 import '../styles/phone.css'
 
 const apps = {
   camera: ['相機','camera'], album: ['相簿','images'], map: ['校園地圖','map'],
   notes: ['備忘錄','notebook-pen'], calculator: ['計算機','calculator'], clock: ['時鐘','clock-3'],
+  ranks: ['逃跑榜','timer'],
 } as const
 type App = keyof typeof apps | 'home'
 interface PhoneHost {
@@ -49,6 +52,7 @@ export class CampusPhone {
       <div class="ph-screen" tabindex="-1"></div><button class="ph-bar" data-home aria-label="主畫面"></button><div class="ph-toast" role="status" hidden></div>`
     this.root = d.querySelector('.ph-screen')!
     this.snack = d.querySelector('.ph-toast')!
+    mountPhoneHand(d)
     d.querySelectorAll<HTMLButtonElement>('[data-home]').forEach(b => b.onclick = () => this.back())
     d.querySelector<HTMLButtonElement>('[data-hide]')!.onclick = () => this.hide()
     d.oncancel = e => { e.preventDefault(); this.back() }
@@ -124,6 +128,7 @@ export class CampusPhone {
     else if (app === 'map') this.cleanup = mountMap(root, { ...e.pos, yaw: e.yaw }, l => { this.hide(); this.host.go(l) })
     else if (app === 'notes') notes(root, this.host.place())
     else if (app === 'calculator') this.cleanup = calculator(root)
+    else if (app === 'ranks') this.cleanup = mountRanks(root)
     else this.cleanup = clock(root)
     this.time(); root.focus({preventScroll:true})
   }
@@ -135,12 +140,12 @@ export class CampusPhone {
   private viewfinder() {
     const e = this.host.explorer, root = this.root, camera = e.camera
     const original = camera.zoom
-    root.innerHTML = `<div class="ph-view"></div>
+    root.innerHTML = `<canvas class="ph-view" aria-label="世界相機取景窗"></canvas>
       <div class="ph-cam-top"><button aria-label="返回手機">${glyph('chevron-left')}手機</button><span></span><button aria-label="九宮格" aria-pressed="false">${glyph('grid-3x3')}</button></div>
       <div class="ph-zoom">${[1,2,3].map(n => `<button data-zoom="${n}" aria-pressed="${n === 1}">${n}×</button>`).join('')}</div>
       <div class="ph-controls"><button class="ph-preview" aria-label="查看相簿">${glyph('images')}</button><button class="ph-shutter" aria-label="拍照"></button><button class="ph-exit" aria-label="收起手機">${glyph('x')}</button></div>`
     root.querySelector('.ph-cam-top span')!.textContent = this.host.place()
-    const view = root.querySelector<HTMLElement>('.ph-view')!
+    const view = root.querySelector<HTMLCanvasElement>('.ph-view')!
     const [back, grid] = root.querySelectorAll<HTMLButtonElement>('.ph-cam-top button')
     back.onclick = () => this.back()
     grid.onclick = () => grid.setAttribute('aria-pressed',String(view.classList.toggle('ph-grid')))
@@ -178,11 +183,12 @@ export class CampusPhone {
   }
   // WebGL 預設會在合成後清除畫布；只能在 render 完成的同一幀讀取，不開永久繪圖緩衝。
   rendered(canvas: HTMLCanvasElement) {
+    this.paintViewfinder(canvas)
     if (!this.pending) return
     this.pending = false; this.saving = true
     const place = this.host.place()
     const view = this.root.querySelector('.ph-view')
-    view?.animate?.([{backgroundColor:'#ffffffd0'}, {backgroundColor:'transparent'}], 180)
+    view?.animate?.([{filter:'brightness(2.8)'}, {filter:'brightness(1)'}], 180)
     const progress = window.setTimeout(() => {
       if (view?.isConnected) { this.snack.textContent = '正在儲存照片…'; this.snack.hidden = false }
     }, 650)
@@ -203,5 +209,50 @@ export class CampusPhone {
       finally { clearTimeout(progress); this.saving = false; this.root.querySelector('.ph-shutter')?.removeAttribute('aria-busy') }
     }
     try { canvas.toBlob(done,'image/jpeg',.94) } catch { void done(null) }
+  }
+
+  private paintViewfinder(source: HTMLCanvasElement) {
+    if (!this.open || this.route !== 'camera') return
+    const view = this.root.querySelector<HTMLCanvasElement>('.ph-view')
+    if (!view) return
+    const rect = view.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1 || source.width < 1 || source.height < 1) return
+    const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+    const width = Math.max(1, Math.round(rect.width * ratio))
+    const height = Math.max(1, Math.round(rect.height * ratio))
+    if (view.width !== width || view.height !== height) {
+      view.width = width
+      view.height = height
+    }
+    const context = view.getContext('2d', { alpha: false })
+    if (!context) return
+    const sourceRatio = source.width / source.height
+    const viewRatio = width / height
+    let sx = 0
+    let sy = 0
+    let sw = source.width
+    let sh = source.height
+    if (sourceRatio > viewRatio) {
+      sw = source.height * viewRatio
+      sx = (source.width - sw) / 2
+    } else if (sourceRatio < viewRatio) {
+      sh = source.width / viewRatio
+      sy = (source.height - sh) / 2
+    }
+    try {
+      context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height)
+      if (view.classList.contains('ph-grid')) {
+        context.strokeStyle = '#ffffff80'
+        context.lineWidth = Math.max(1, ratio)
+        context.beginPath()
+        context.moveTo(width / 3, 0); context.lineTo(width / 3, height)
+        context.moveTo(width * 2 / 3, 0); context.lineTo(width * 2 / 3, height)
+        context.moveTo(0, height / 3); context.lineTo(width, height / 3)
+        context.moveTo(0, height * 2 / 3); context.lineTo(width, height * 2 / 3)
+        context.stroke()
+      }
+    } catch {
+      // WebGL context 正在重建時略過一幀，下一幀會自動補上。
+    }
   }
 }
