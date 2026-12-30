@@ -4,6 +4,8 @@ import { LANGS, lang, t, type Lang } from '../i18n'
 export interface SettingsPanelActions {
   /** 畫質或幀率改變（已寫回 settings 物件） */
   change: (s: RenderSettings) => void
+  /** 浮動地標名稱開關 */
+  landmarkNames: (on: boolean) => void
   /** 配樂開關 */
   music: (on: boolean) => void
   /** 自動導覽播放方式（影片／即時 3D） */
@@ -24,6 +26,7 @@ export class SettingsPanel {
   readonly root: HTMLElement
   private anchor: HTMLElement | null = null
   private readonly musicBtn: HTMLButtonElement
+  private readonly namesBtn: HTMLButtonElement
   private readonly stat: HTMLElement
   private readonly note: HTMLElement
   private noteText = ''
@@ -47,6 +50,10 @@ export class SettingsPanel {
         <div class="setp-seg setp-langs" role="group" aria-labelledby="setp-lang">
           ${LANGS.map(l => `<button type="button" data-set-lang="${l.id}" lang="${l.html}">${l.label}</button>`).join('')}
         </div>
+      </div>
+      <div class="setp-row">
+        <span class="setp-lab" id="setp-names">${t('顯示地標文字')}</span>
+        <button type="button" class="setp-switch" data-set-names role="switch" aria-labelledby="setp-names"><i aria-hidden="true"></i><span></span></button>
       </div>
       <div class="setp-row">
         <span class="setp-lab" id="setp-music">${t('導覽配樂')}</span>
@@ -75,10 +82,15 @@ export class SettingsPanel {
     host.appendChild(el)
     this.root = el
     this.musicBtn = el.querySelector('[data-set-music]')!
+    this.namesBtn = el.querySelector('[data-set-names]')!
     this.stat = el.querySelector('[data-setp-stat]')!
     this.note = el.querySelector('[data-setp-note]')!
     this.tourShown = s.tour
 
+    this.namesBtn.addEventListener('click', () => {
+      this.actions.landmarkNames(!this.s.landmarkNames)
+      this.sync()
+    })
     this.musicBtn.addEventListener('click', () => {
       const on = this.musicBtn.getAttribute('aria-checked') !== 'true'
       this.actions.music(on)
@@ -193,6 +205,8 @@ export class SettingsPanel {
   }
 
   private sync(): void {
+    this.namesBtn.setAttribute('aria-checked', String(this.s.landmarkNames))
+    this.namesBtn.querySelector('span')!.textContent = this.s.landmarkNames ? t('開') : t('關')
     this.root.querySelectorAll<HTMLButtonElement>('[data-set-fps]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.setFps) === this.s.fps)))
     this.root.querySelectorAll<HTMLButtonElement>('[data-set-quality]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setQuality === this.s.quality)))
     this.root.querySelectorAll<HTMLButtonElement>('[data-set-tour]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setTour === this.tourShown)))

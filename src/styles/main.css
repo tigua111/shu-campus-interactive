@@ -170,6 +170,12 @@ button:focus-visible {
 body[data-mode='overview'] .label {
   font-size: 12px;
 }
+#labels.numbers-only .label > span {
+  display: none;
+}
+#labels.numbers-only .label {
+  padding: 1px;
+}
 body:not(.is-running) #labels {
   opacity: 0;
 }
@@ -2609,26 +2615,33 @@ body.is-story .npc-speech, body.is-story .npc-greet, body.is-cine .npc-speech, b
 /* 手機：縮小浮標本身，保留 CSS2D 的定位和原本的地標名稱。 */
 @media (max-width: 520px), (max-height: 520px) {
   body.has-touch .label {
-    gap: 3px;
-    padding: 2px 6px 2px 2px;
-    font-size: 11px;
+    gap: 2px;
+    padding: 1px 4px 1px 1px;
+    font-size: 10px;
     line-height: 1.2;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+    background: rgba(251, 246, 238, 0.65);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  }
+  body.has-touch .label.is-goal {
+    background: rgba(155, 12, 38, 0.76);
   }
   body.has-touch .label b {
-    width: 18px;
-    height: 18px;
-    font-size: 9px;
-  }
-  body.has-touch[data-mode='overview'] .label,
-  body.has-touch .label.is-far {
-    font-size: 10px;
-  }
-  body.has-touch[data-mode='overview'] .label b,
-  body.has-touch .label.is-far b {
     width: 16px;
     height: 16px;
     font-size: 8.5px;
+  }
+  body.has-touch .label:not(.is-goal) b {
+    background: rgba(184, 23, 78, 0.87);
+  }
+  body.has-touch[data-mode='overview'] .label,
+  body.has-touch .label.is-far {
+    font-size: 9px;
+  }
+  body.has-touch[data-mode='overview'] .label b,
+  body.has-touch .label.is-far b {
+    width: 14px;
+    height: 14px;
+    font-size: 8px;
   }
   body.has-touch #ui > .hint {
     font-size: 0.66rem;

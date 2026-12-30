@@ -38,6 +38,8 @@ async function boot(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ canvas, logarithmicDepthBuffer: true, antialias: false, powerPreference: 'high-performance' })
   // 畫面設定（畫質、幀率、導覽配樂）：存在 localStorage，齒輪設定面板可改
   const settings = loadSettings(undefined, coarse)
+  const applyLandmarkNames = () => labelLayer.classList.toggle('numbers-only', !settings.landmarkNames)
+  applyLandmarkNames()
   // 導覽固定使用即時 3D；舊版 localStorage 仍可能保存 video，但不再讓它進入影片路徑。
   settings.tour = 'live'
   // 相容舊網址參數：只有 live 有效，?tour=video 不會切回預錄影片。
@@ -229,6 +231,11 @@ async function boot(): Promise<void> {
       applyShadowSize()
       resize()
       statusAt = 0
+    },
+    landmarkNames: on => {
+      settings.landmarkNames = on
+      applyLandmarkNames()
+      saveSettings(settings)
     },
     music: on => {
       settings.music = on

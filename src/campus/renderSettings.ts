@@ -12,6 +12,8 @@ export type TourPlay = 'video' | 'live'
 export interface RenderSettings {
   quality: QualityId
   fps: FpsCap
+  /** 步行與俯瞰的浮動地標是否顯示名稱，關閉時仍保留編號 */
+  landmarkNames: boolean
   /** 電影導覽是否播放配樂 */
   music: boolean
   /** 電影導覽的播放方式 */
@@ -37,7 +39,7 @@ export const FPS_CAPS: readonly FpsCap[] = [30, 60, 120]
 export const TOUR_PLAYS: readonly { id: TourPlay; label: string }[] = [
   { id: 'live', label: t('即時 3D') },
 ]
-export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, music: true, tour: 'live' }
+export const DEFAULT_SETTINGS: Readonly<RenderSettings> = { quality: 'auto', fps: 60, landmarkNames: true, music: true, tour: 'live' }
 
 const KEY = 'shucampus.render'
 
@@ -59,6 +61,7 @@ export function loadSettings(store: Store | undefined = defaultStore(), mobile =
     const v = JSON.parse(raw) as Partial<RenderSettings>
     if (QUALITIES.some(q => q.id === v.quality)) s.quality = v.quality as QualityId
     if (FPS_CAPS.includes(v.fps as FpsCap)) s.fps = v.fps as FpsCap
+    if (typeof v.landmarkNames === 'boolean') s.landmarkNames = v.landmarkNames
     if (typeof v.music === 'boolean') s.music = v.music
     if (TOUR_PLAYS.some(t => t.id === v.tour)) s.tour = v.tour as TourPlay
   } catch {
@@ -69,7 +72,7 @@ export function loadSettings(store: Store | undefined = defaultStore(), mobile =
 
 export function saveSettings(s: RenderSettings, store: Store | undefined = defaultStore()): void {
   try {
-    store?.setItem(KEY, JSON.stringify({ quality: s.quality, fps: s.fps, music: s.music, tour: s.tour }))
+    store?.setItem(KEY, JSON.stringify({ quality: s.quality, fps: s.fps, landmarkNames: s.landmarkNames, music: s.music, tour: s.tour }))
   } catch {
     /* 無痕模式或儲存空間已滿：只在這次開啟有效 */
   }
