@@ -10,7 +10,7 @@ describe('商店街展示內容', () => {
   })
 
   it('每個門面有獨立、副標與不重疊的局部座標', () => {
-    expect(SHOP_DISPLAY_LAYOUT.every(shop => shop.width > 4.5 && shop.width < 11)).toBe(true)
+    expect(SHOP_DISPLAY_LAYOUT.every(shop => shop.width > 0 && shop.width < 11)).toBe(true)
     expect(SHOP_DISPLAY_LAYOUT.map(shop => shop.subtitle)).not.toContain('手作茶屋')
     expect(SHOP_DISPLAY_LAYOUT.map(shop => shop.subtitle)).not.toContain('美妝生活')
     for (let i = 1; i < SHOP_DISPLAY_LAYOUT.length; i++) {
@@ -19,6 +19,21 @@ describe('商店街展示內容', () => {
       expect(previous.centerU + previous.width / 2).toBeLessThan(current.centerU - current.width / 2 + 0.5)
       expect(current.subtitle.length).toBeGreaterThan(0)
     }
+  })
+
+  it('亮燈門面左茶屋、右美妝，外框完整落在各自門柱之間', () => {
+    for (const [id, left, right] of [['tea', -4.4, -1.8], ['beauty', -1.18, 2.16]] as const) {
+      const shop = SHOP_DISPLAY_LAYOUT.find(s => s.id === id)!
+      expect(shop.recessed).toBe(true)
+      expect(shop.centerU).toBeCloseTo((left + right) / 2)
+      expect(shop.width).toBeCloseTo(right - left)
+      const half = (shop.width * SHOP_SIGN_TRIM.frontWidthScale + 0.28) / 2
+      expect(shop.centerU - half).toBeGreaterThan(left)
+      expect(shop.centerU + half).toBeLessThan(right)
+    }
+    expect(SHOP_DISPLAY_LAYOUT.filter(s => !s.recessed).map(s => [s.id, s.centerU, s.width])).toEqual([
+      ['burger', 6.75, 5.15], ['convenience', 16.55, 10.25],
+    ])
   })
 
   it('外部與內部招牌採用顯著縮小的板面與字面比例', () => {

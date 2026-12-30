@@ -9,6 +9,7 @@ export interface ShopDisplayLayout {
   readonly title: string
   readonly subtitle: string
   readonly centerU: number
+  readonly recessed?: boolean
   readonly width: number
   readonly accent: number
   readonly frontColor: string
@@ -16,8 +17,8 @@ export interface ShopDisplayLayout {
 
 /** Four fascia positions in the imported shop-local frame, from west to east. */
 export const SHOP_DISPLAY_LAYOUT: readonly ShopDisplayLayout[] = [
-  { id: 'tea', title: '十八茶屋', subtitle: '茶香手作', centerU: -9.35, width: 5.35, accent: 0xd3a55e, frontColor: '#234b4d' },
-  { id: 'beauty', title: '醜有辦法', subtitle: '日常好看', centerU: -3.55, width: 5.1, accent: 0xd990a2, frontColor: '#3c3044' },
+  { id: 'tea', title: '十八茶屋', subtitle: '茶香手作', centerU: -3.1, width: 2.6, recessed: true, accent: 0xd3a55e, frontColor: '#234b4d' },
+  { id: 'beauty', title: '醜有辦法', subtitle: '日常好看', centerU: 0.49, width: 3.34, recessed: true, accent: 0xd990a2, frontColor: '#3c3044' },
   { id: 'burger', title: '摩斯福爾', subtitle: 'BURGER & GRILL', centerU: 6.75, width: 5.15, accent: 0xe1ad45, frontColor: '#622d24' },
   { id: 'convenience', title: 'SEVEN SEVEN', subtitle: '便利補給站', centerU: 16.55, width: 10.25, accent: 0x69b8b2, frontColor: '#173c47' },
 ]
@@ -84,22 +85,31 @@ function addFrontSign(group: THREE.Group, layout: ShopDisplayLayout): void {
   const accent = new THREE.MeshStandardMaterial({ color: layout.accent, roughness: 0.34, metalness: 0.22 })
   const panelDepth = 0.16
   const width = layout.width * SHOP_SIGN_TRIM.frontWidthScale
-  const centerY = 3.02
+  // The lit bays sit behind the main street fascia. Mount these signs on
+  // their own canopy rail (v=3.83), not on the forward rail at v=4.64.
+  const centerY = layout.recessed ? 3.36 : 3.02
+  const frontV = layout.recessed ? 3.91 : 4.72
+  const faceV = frontV + panelDepth / 2 + 0.015
+  const height = layout.recessed ? 0.92 : SHOP_SIGN_TRIM.frontPanelHeight
+  const edge = height / 2 - 0.04
+  const faceHeight = layout.recessed ? 0.68 : SHOP_SIGN_TRIM.frontFaceHeight
+  const pixels = layout.recessed ? Math.round((width - 0.16) / faceHeight * 220) : 1024
   // Keep the opaque cover inside the imported lintel instead of spanning the
   // whole bay; old atlas and extruded letters remain hidden independently.
-  box(group, `shop:display/${layout.id}/name-cover`, layout.centerU, centerY, 4.72, width + 0.24, SHOP_SIGN_TRIM.frontPanelHeight, panelDepth, backing)
-  box(group, `shop:display/${layout.id}/accent-top`, layout.centerU, centerY + 0.55, 4.815, width + 0.28, 0.06, 0.035, accent)
-  box(group, `shop:display/${layout.id}/accent-bottom`, layout.centerU, centerY - 0.55, 4.815, width + 0.28, 0.06, 0.035, accent)
-  const texture = signTexture(layout.title, { color: '#fff5dc', bg: layout.frontColor, sub: layout.subtitle, w: 1024, h: 220, size: layout.id === 'convenience' ? 76 : 96 })
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.16, SHOP_SIGN_TRIM.frontFaceHeight), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
+  box(group, `shop:display/${layout.id}/name-cover`, layout.centerU, centerY, frontV, width + 0.24, height, panelDepth, backing)
+  box(group, `shop:display/${layout.id}/accent-top`, layout.centerU, centerY + edge, faceV, width + 0.28, 0.06, 0.035, accent)
+  box(group, `shop:display/${layout.id}/accent-bottom`, layout.centerU, centerY - edge, faceV, width + 0.28, 0.06, 0.035, accent)
+  const texture = signTexture(layout.title, { color: '#fff5dc', bg: layout.frontColor, sub: layout.subtitle, w: pixels, h: 220, size: layout.id === 'convenience' ? 76 : 96 })
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.16, faceHeight), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
   face.name = `shop:display/${layout.id}/front-text`
-  face.position.set(layout.centerU, centerY, 4.815)
+  face.position.set(layout.centerU, centerY, faceV)
   group.add(face)
   // A small raised badge differentiates each fascia without adding more text meshes.
-  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.035, 16), accent)
+  const radius = layout.recessed ? 0.075 : 0.12
+  const badge = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.035, 16), accent)
   badge.name = `shop:display/${layout.id}/badge`
   badge.rotation.x = Math.PI / 2
-  badge.position.set(layout.centerU - width / 2 + 0.22, centerY, 4.91)
+  badge.position.set(layout.centerU - width / 2 + (layout.recessed ? 0.12 : 0.22), centerY, frontV + 0.19)
   group.add(badge)
 }
 
