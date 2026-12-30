@@ -3,7 +3,7 @@ import { SHOP_SHELF_FOOTPRINTS } from './shopDisplay'
 import { shopLocal, SHOP_Y } from './shopWalk'
 import type { StoreSlot } from './storeGoods'
 
-// Only the shop portion of these two *shared* survey meshes is superseded. The burger
+// Only the shop portion of these *shared* survey meshes is superseded. The burger
 // shop, wall and ceiling, pillars and floor belong to the original campus, not this fit-out.
 export function removeOldStock(scene: THREE.Scene) {
   const zones = SHOP_SHELF_FOOTPRINTS.map(({u0,u1,v0,v1}) => [u0-.075,u1+.075,v0-.07,v1+.07])
@@ -22,8 +22,12 @@ export function removeOldStock(scene: THREE.Scene) {
       const a = ids.getX(i), b = ids.getX(i+1), c = ids.getX(i+2)
       const p=inShop[a], q=inShop[b], r=inShop[c]
       const u=(p.u+q.u+r.u)/3, v=(p.v+q.v+r.v)/3, h=(p.y+q.y+r.y)/3
+      // The 2.30 m drop ceiling shares mesh 22 with the racks, and its recessed
+      // lights (2.296 m) share atlas 24 with products. Keep all faces reaching
+      // the ceiling, including vertical trim whose centroid is below it.
+      if (Math.max(p.y,q.y,r.y)>=2.25) { keep.push(a,b,c); continue }
       if (id===24 && u>10.55 && v<2.42) continue
-      if (h<2.31 && h>=-.04 && zones.some(([l,t,s,f])=>u>l && u<t && v>s && v<f)) continue
+      if (h>=-.04 && zones.some(([l,t,s,f])=>u>l && u<t && v>s && v<f)) continue
       keep.push(a,b,c)
     }
     g.setIndex(keep)
