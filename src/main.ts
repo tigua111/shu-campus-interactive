@@ -18,6 +18,7 @@ import { StoryUI } from './ui/storyUi'
 import { Story } from './campus/story'
 import { CampusCrowd } from './campus/crowd'
 import { MobileShell } from './ui/mobile'
+import { CampusPhone } from './ui/phone'
 import { FramePacer, loadSettings, presetCapped, presetRatio, saveSettings, type TourPlay } from './campus/renderSettings'
 import { setDepthJitter } from './campus/depthSplit'
 import { FilmGrade } from './campus/filmGrade'
@@ -184,8 +185,8 @@ async function boot(): Promise<void> {
       explorer.resetToStart()
       u.setMode('walk')
     },
-    touchMove: (x, y) => explorer.setTouchMove(x, y),
-    touchLook: (dx, dy) => explorer.addLook(dx, dy),
+    touchMove: (x, y) => { if (!phone.open) explorer.setTouchMove(x, y) },
+    touchLook: (dx, dy) => { if (!phone.open) explorer.addLook(dx, dy) },
     jump: () => {
       if (!story?.blocking) explorer.jump()
     },
@@ -328,7 +329,20 @@ async function boot(): Promise<void> {
   window.addEventListener('resize', resize)
   // 手機：直向建議橫向、橫向提供全螢幕（iPhone 改說明加入主畫面）
   const mobile = new MobileShell(uiRoot, resize)
-  const paused = (): boolean => !!visits?.inCabin || !u.started || u.modalOpen || setp.open || mobile.rotateOpen || mobile.fsPromptOpen
+  const interrupted = (): boolean => !!visits?.inCabin || !u.started || u.modalOpen || setp.open || mobile.rotateOpen || mobile.fsPromptOpen
+  const phone = new CampusPhone(uiRoot, {
+    explorer,
+    ready: () => !interrupted() && !cine.active && explorer.mode === 'walk' && !explorer.locked && !story?.blocking && !story?.equipped,
+    place: () => visits?.inside ? '圖書館六樓' : nearest(false, 45)?.short ?? '校園步道',
+    go: l => {
+      visits?.leave()
+      explorer.goToLandmark(l)
+      u.setCaption(l)
+      pipeline.reset()
+    },
+    resetLens: () => pipeline.reset(),
+  })
+  const paused = (): boolean => phone.open || interrupted()
   if (world.scene.userData.survey?.west) {
     visits = new CampusAccess(explorer, () => !paused() && !cine.active && !story?.blocking && !explorer.seated, message => {
       pipeline.reset()
@@ -421,7 +435,7 @@ async function boot(): Promise<void> {
   const frame = () => {
     const raw = clock.getDelta()
     const dt = Math.min(0.05, raw)
-    adaptResolution(raw)
+    if (!phone.open) adaptResolution(raw)
     elapsed += dt
     // 導覽時間軸用真實經過時間（慢裝置也與配樂同步；超過 0.25 秒的停頓視為暫停）
     cine.update(Math.min(raw, 0.25))
@@ -430,7 +444,8 @@ async function boot(): Promise<void> {
       if (!visits?.inside) story?.update(dt)
     }
     visits?.update()
-    crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside, paused() || !!visits?.inside)
+    crowd.update(dt, u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside,
+      interrupted() || !!visits?.inside || (phone.open && !phone.takingPhoto))
     if (mobileCull) {
       const walking = explorer.mode === 'walk' && !cine.active
       const cam = explorer.camera
@@ -456,8 +471,9 @@ async function boot(): Promise<void> {
     if (mode === 'overview') world.setShadowFocus(explorer.orbit.target.x, explorer.orbit.target.z, true)
     else world.setShadowFocus(explorer.pos.x, explorer.pos.z, false)
 
-    if (visits?.inside) {
+    if (visits?.inside || phone.open) {
       pipeline.render(raw, mode)
+      phone.rendered(canvas)
       return
     }
     // 標籤：步行時依距離淡出，俯瞰時全部顯示
@@ -523,7 +539,7 @@ async function boot(): Promise<void> {
     lastTick = now
     if (setp.open && !panelWasOpen) pacer.probe()
     panelWasOpen = setp.open
-    if (!pacer.tick(tick, coarse && !u.started ? 5 : settings.fps)) return
+    if (!pacer.tick(tick, phone.open && !phone.takingPhoto ? 8 : coarse && !u.started ? 5 : settings.fps)) return
     frame()
     fpsFrames++
     if (now - fpsT0 >= 500) {

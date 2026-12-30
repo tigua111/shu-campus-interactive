@@ -350,7 +350,7 @@ export class CampusCrowd {
   update(dt: number, walking: boolean, paused: boolean) {
     const active = walking && !this.story.blocking && !paused
     this.graphics.group.visible = walking
-    this.available = active && !this.story.equipped && !this.explorer.seated && !this.explorer.locked
+    this.available = active && !this.blocked() && !this.story.equipped && !this.explorer.seated && !this.explorer.locked
     if (!active) this.actions(0)
     // 盤查時模擬暫停。僅在切入對話時重畫一次，剔除正好停在鏡頭與警衛之間的行人。
     const guard = this.world.storyProps.guard?.obstacle

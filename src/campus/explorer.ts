@@ -245,6 +245,14 @@ export class Explorer {
     this.touchMove = { x, y }
   }
 
+  releaseControls(): void {
+    this.keys.clear()
+    this.dragging = this.jumpQueued = false
+    this.setTouchMove(0, 0)
+    this.vel.x = this.vel.z = 0
+    if (this.isLocked) document.exitPointerLock()
+  }
+
   setMode(mode: Mode): void {
     if (mode === this.mode) return
     this.mode = mode
