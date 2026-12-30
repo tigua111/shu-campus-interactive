@@ -1,3 +1,9 @@
+import '../styles/interaction.css'
+import { campusSeats, type CampusSeat } from './campusSeats'
+import { actionText } from './actionText'
+import { FistView } from './fistView'
+import { unlockAudio, sfx } from './sfx'
+import { floorAt } from './westWalk'
 import { TourCast } from './tourCast'
 import { inWest } from './westWalk'
 import { wardrobeMaterials } from './crowdSurface'
@@ -102,7 +108,7 @@ class CrowdRenderer {
       if (!actor) {
         actor = makeCrowdActor(w.id, w.role)
         this.actors.set(w.id, actor)
-        for (let i = 0; i < 5; i++) actor.animate(w.pose, time, w.speed, w.distance, w.gaze, 0.1)
+        for (let i = 0; i < 5; i++) actor.animate(w.pose, time, w.speed, w.distance, w.gaze, 0.1, w.gestureProgress)
       }
       const x = lerp(w.prevX, w.pos.x, f),
         z = lerp(w.prevZ, w.pos.z, f),
@@ -111,7 +117,7 @@ class CrowdRenderer {
       const groundY = y + lift
       actor.root.position.set(x, groundY + actor.root.userData.profile.groundOffset, z)
       actor.root.rotation.y = lerp(w.prevYaw, w.yaw, f)
-      actor.animate(w.pose, time, w.speed, lerp(w.prevDistance, w.distance, f), w.gaze, dt)
+      actor.animate(w.pose, time, w.speed, lerp(w.prevDistance, w.distance, f), w.gaze, dt, w.gestureProgress)
       actor.root.updateMatrixWorld(true)
       actor.root.traverseVisible(this.collect)
       this.matrix.makeTranslation(x, groundY + SHADOW_EPSILON, z)
@@ -129,6 +135,16 @@ class CrowdRenderer {
 
 export class CampusCrowd {
   readonly sim: CrowdSim
+  readonly seats: CampusSeat[]
+  private readonly punch = document.createElement('button')
+  private readonly chair = document.createElement('button')
+  private readonly impact = document.createElement('div')
+  private readonly fists: FistView
+  private seat?: CampusSeat
+  private progress = -1
+  private left = true
+  private flash = 0
+  private lastHit: number | null = null
   private readonly graphics: CrowdRenderer
   private readonly prompt = document.createElement('button')
   private readonly bubble = document.createElement('div')
@@ -154,34 +170,132 @@ export class CampusCrowd {
     private readonly blocked: () => boolean,
   ) {
     this.sim = new CrowdSim(world.obstacles)
+    this.seats = campusSeats(world.scene)
+    this.fists = new FistView(world.scene)
+    explorer.npcFilter = (from, to, floor) => story.blocking || this.blocked() || explorer.locked ? to :
+      this.sim.constrain(from, to, floor, !story.equipped)
+    this.sim.onImpact = (angle) => {
+      explorer.knockBack(angle)
+      sfx.thud()
+      this.flash = 0.38
+    }
     this.maxPeople = coarse ? 13 : 21
     this.graphics = new CrowdRenderer(this.maxPeople)
     this.graphics.group.visible = false
     world.scene.add(this.graphics.group)
-    this.prompt.type = 'button'
-    this.prompt.hidden = true
-    this.prompt.className = 'npc-greet'
-    if (!coarse) {
-      const kbd = document.createElement('kbd')
-      kbd.textContent = 'E'
-      this.prompt.append(kbd)
+    const button = (el: HTMLButtonElement, name: string, code: string, label: string, use: () => boolean) => {
+      el.type = 'button'
+      el.className = name + (coarse ? ' npc-touch' : '')
+      el.hidden = true
+      if (!coarse) {
+        const key = document.createElement('kbd')
+        key.textContent = code
+        el.append(key)
+      }
+      el.append(label)
+      el.addEventListener('pointerdown', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.button === 0) use()
+      })
+      el.addEventListener('click', e => { if (e.detail === 0) use() })
+      window.addEventListener('keydown', e => {
+        if (e.code !== 'Key' + code || e.repeat || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+        if ((e.target as Element)?.closest?.('input,textarea,select,[contenteditable]')) return
+        if (use()) e.preventDefault()
+      })
+      ui.append(el)
     }
-    this.prompt.append(campusText('greet'))
+    button(this.prompt, 'npc-greet', 'E', campusText('greet'), () => this.greet())
+    button(this.punch, 'npc-hit', 'J', actionText.hit, () => this.swing())
+    button(this.chair, 'npc-chair', 'C', actionText.sit, () => this.toggleSeat())
+    this.impact.hidden = true
+    this.impact.className = 'npc-impact'
+    this.impact.setAttribute('aria-hidden', 'true')
     this.bubble.className = 'npc-speech'
     this.bubble.hidden = true
     this.bubble.setAttribute('role', 'status')
     this.bubble.append(this.speaker, this.line)
-    ui.append(this.bubble, this.prompt)
-    this.prompt.addEventListener('click', () => this.greet())
-    window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyE' || e.repeat || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !this.available) return
-      if ((e.target as Element)?.closest?.('input,textarea,select,[contenteditable]')) return
-      if (this.greet()) e.preventDefault()
-    })
+    ui.append(this.bubble, this.impact)
+  }
+  private canAct() {
+    const e = this.explorer
+    return e.mode === 'walk' && !e.locked && !this.blocked() && !this.story.blocking && !this.story.equipped
+  }
+  private swing() {
+    if (!this.available || !this.canAct() || this.explorer.seated || this.explorer.room || this.progress >= 0) return false
+    unlockAudio()
+    sfx.whoosh()
+    this.progress = 0
+    this.left = !this.left
+    this.lastHit = null
+    return true
+  }
+  private nearbySeat() {
+    const e = this.explorer, p = e.pos, y = e.debugState().floor
+    if (e.airborne || e.seated || this.progress >= 0 || e.pitch > 0.42) return
+    let best = Infinity, found: CampusSeat | undefined
+    for (const s of this.seats) {
+      if (Math.abs(s.x - p.x) > 2.25 || Math.abs(s.z - p.z) > 2.25 || s.y - y < 0.05 || s.y - y > 1.08) continue
+      const d = dist(p, s), a = Math.abs(deltaAngle(bearing(p, s) - e.yaw - Math.PI))
+      if (d > 2.25 || a > 0.88 || d + a*1.4 >= best) continue
+      if (this.sim.people.some(w => Math.abs(w.y - y) < 1 && dist(w.pos, s) < 0.68)) continue
+      // 只查到椅緣；椅面本身是不可走的碰撞物。分層地面要帶入當前樓層。
+      let blocked = false
+      for (let l = 0.16; l < d - 0.54; l += 0.16) {
+        const x = p.x + (s.x - p.x) * l/d, z = p.z + (s.z - p.z) * l/d
+        if (e.room ? e.room.blocked(x,z,y,0.04) || e.room.surface(x,z,y) === undefined :
+          inWest(x,z,y) && Math.abs((floorAt(x,z,y) ?? Infinity) - y) > 0.68) { blocked = true; break }
+      }
+      if (blocked) continue
+      const f = Math.max(0, 1 - 0.42 / Math.max(0.01,d))
+      const edge = { x: p.x + (s.x - p.x)*f, z: p.z + (s.z - p.z)*f }
+      if (!e.room && !inWest(p.x,p.z,y) && !this.sim.pavement.reachable(p, edge, y)) continue
+      const rails = this.sim.pavement.rails
+      if (!e.room && rails && dist(rails.move(p, edge, y, false), edge) > 0.01) continue
+      found = s
+      best = d + a*1.4
+    }
+    return found
+  }
+  private toggleSeat() {
+    if (!this.canAct()) return false
+    if (this.explorer.seated) { this.explorer.stand(); return true }
+    const s = this.nearbySeat()
+    if (!s || !this.explorer.sit(s)) return false
+    this.available = false
+    this.prompt.hidden = this.punch.hidden = true
+    return true
+  }
+  private actions(dt: number) {
+    const e = this.explorer
+    const canSit = this.canAct()
+    this.seat = canSit ? this.nearbySeat() : undefined
+    this.chair.hidden = !canSit || (!this.seat && !e.seated)
+    const label = e.seated ? actionText.stand : actionText.sit
+    if (this.chair.lastChild!.textContent !== label) this.chair.lastChild!.textContent = label
+    this.punch.hidden = !this.available
+    if (!this.available) { this.progress = -1; this.flash = 0 }
+    this.impact.hidden = this.flash <= 0
+    if (this.flash > 0) {
+      this.impact.style.opacity = String(this.flash / 0.38)
+      this.flash -= dt
+    }
+    if (this.progress >= 0) {
+      const previous = this.progress
+      this.progress += dt / 0.5
+      if (previous < 0.45 && this.progress >= 0.45 && Math.abs(e.pitch) < 0.95) {
+        const target = this.sim.strike(this.viewer)
+        if (target) { this.lastHit = target.id; sfx.thud() }
+      }
+      if (this.progress >= 1) this.progress = -1
+    }
+    this.punch.classList.toggle('swing', this.progress >= 0)
+    this.fists.update(e.camera, this.progress, this.left)
   }
   private greet() {
     if (
-      !this.available ||
+      !this.available || this.explorer.seated || !!this.explorer.room || this.progress >= 0 ||
       this.blocked() ||
       this.story.blocking ||
       this.story.equipped ||
@@ -212,6 +326,7 @@ export class CampusCrowd {
     const x = (0.5 + 0.5 * p.x) * innerWidth,
       y = (0.5 - 0.5 * p.y) * innerHeight
     this.bubble.hidden = false
+    this.bubble.classList.toggle('upset', !!w.conflict)
     const name = roleName(w.role)
     if (this.speaker.textContent !== name) this.speaker.textContent = name
     if (this.line.textContent !== w.text) this.line.textContent = w.text
@@ -235,7 +350,8 @@ export class CampusCrowd {
   update(dt: number, walking: boolean, paused: boolean) {
     const active = walking && !this.story.blocking && !paused
     this.graphics.group.visible = walking
-    this.available = active && !this.story.equipped
+    this.available = active && !this.story.equipped && !this.explorer.seated && !this.explorer.locked
+    if (!active) this.actions(0)
     // 盤查時模擬暫停。僅在切入對話時重畫一次，剔除正好停在鏡頭與警衛之間的行人。
     const guard = this.world.storyProps.guard?.obstacle
     const talkingAtGate = walking && this.story.gate !== 'idle'
@@ -268,9 +384,10 @@ export class CampusCrowd {
     }
     this.remainder += Math.min(0.1, dt)
     while (this.remainder >= STEP) {
-      this.sim.tick(v)
+      this.sim.tick(v, this.available)
       this.remainder -= STEP
     }
+    this.actions(dt)
     camera.updateMatrixWorld()
     const people = this.visible
     people.length = 0
@@ -289,17 +406,17 @@ export class CampusCrowd {
       const score = d + 3 * a
       if (
         this.available &&
-        d < 3.5 &&
+        d < 3.5 && Math.abs(v.y - w.y) < 0.92 &&
         a < Math.min(0.68, halfAngle * 0.94) &&
         Math.abs(camera.position.y - w.y - PLAYER_EYE_HEIGHT) < 1.4 &&
         score < best &&
-        this.sim.pavement.sight(v, w.pos)
+        this.sim.pavement.reachable(v, w.pos, v.y)
       ) {
         this.focus = w
         best = score
       }
       if (w.text && a < halfAngle + 0.025) {
-        const priority = score - (w.replyUntil > this.sim.time ? 40 : w === this.talking ? 6 : 0)
+        const priority = score - (w.conflict ? 48 : w.replyUntil > this.sim.time ? 40 : w === this.talking ? 6 : 0)
         if (priority < sayScore && this.sim.pavement.sight(v, w.pos)) {
           saying = w
           sayScore = priority
@@ -309,7 +426,13 @@ export class CampusCrowd {
     people.sort((a, b) => dist(a.pos, v) - dist(b.pos, v))
     if (people.length > this.maxPeople) people.length = this.maxPeople
     this.graphics.draw(people, this.sim.time + this.remainder, dt, this.remainder / STEP)
-    this.prompt.hidden = !this.focus || this.focus.replyUntil > this.sim.time || this.focus.reactUntil > this.sim.time
+    const label = this.focus?.conflict ? actionText.sorry : campusText('greet')
+    if (this.prompt.lastChild!.textContent !== label) this.prompt.lastChild!.textContent = label
+    this.prompt.hidden = !this.focus || this.progress >= 0 || this.focus.replyUntil > this.sim.time || this.focus.reactUntil > this.sim.time
+    if (this.seat && !this.prompt.hidden) {
+      if (this.focus?.conflict || this.explorer.pitch > -0.35) this.chair.hidden = true
+      else this.prompt.hidden = true
+    }
     this.talking = saying && people.includes(saying) ? saying : null
     this.speech(this.talking)
   }
@@ -318,6 +441,12 @@ export class CampusCrowd {
       count: this.sim.people.length,
       visible: this.visible.map((w) => w.id),
       focus: this.focus?.id ?? null,
+      seatCount: this.seats.length,
+      seat: this.seat?.label ?? null,
+      seated: this.explorer.seated,
+      punch: this.progress,
+      lastHit: this.lastHit,
+      hurt: this.flash > 0,
       chats: this.sim.chats,
       time: this.sim.time,
     }

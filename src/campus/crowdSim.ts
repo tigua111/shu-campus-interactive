@@ -1,3 +1,5 @@
+import { arcadeSeat } from './campusSeats'
+import { actionText as line } from './actionText'
 import { GATE_UF, frameToWorld, TRACK, groundHeight, walkHeight, type Vec2 } from './data'
 import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
@@ -41,7 +43,22 @@ interface Chat {
   start: number
   lines: readonly [string, string]
 }
+const BODY = 0.74, LEVEL = 0.92
+interface Conflict {
+  start: number
+  away: number
+  push: number
+  counter: boolean
+  swing: number
+  struck: boolean
+  severe: boolean
+}
 export class Walker {
+  conflict: Conflict | null = null
+  gestureProgress = 0
+  bumpAt = 0
+  noticed = false
+  challengeAt = 0
   readonly pos: Vec2
   readonly identity: CampusIdentity
   y: number
@@ -99,6 +116,8 @@ export class CrowdSim {
   readonly pavement: Pavement
   time = 0
   chats = 0
+  onImpact?: (angle: number) => void
+  private nextChallenge = 8
   private helloAt = 2
   private tickCount = 0
   private seed: number
@@ -157,8 +176,11 @@ export class CrowdSim {
         w.snapshot()
       }
     }
-    // 舍我樓雨棚下的木椅，以及管院噴水池旁的石椅，各自按實體椅面高度定位。
-    for (const x of [-20.5, -15]) this.seat({ x, z: -47.76 }, 0, groundHeight(-18, -45.25) + 0.048)
+    // 上一輪測量地圖已撤下舊棚架，改讓兩位同學坐在世界大樓騎樓的長凳。
+    for (const u of [11.2, 22.6]) {
+      const seat = arcadeSeat(u)
+      this.seat({ x: seat.x, z: seat.z }, seat.yaw + Math.PI, seat.y - 0.418)
+    }
     for (const deg of [-20, 20, 235]) {
       const t = (deg * Math.PI) / 180,
         p = { x: 176 + 12.5 * Math.cos(t), z: 210.5 + 12.5 * Math.sin(t) }
@@ -220,7 +242,133 @@ export class CrowdSim {
     first.chat = second.chat = null
     first.text = second.text = ''
   }
+  // 只縮短玩家已通過地形、劇情、樓梯與欄杆檢查的這一段位移。
+  // 與動態圓柱做掃掠；起點若因傳送重疊，仍可往外離開。
+  constrain(from: Vec2, to: Vec2, floor: number, react = true) {
+    const dx = to.x - from.x, dz = to.z - from.z, length2 = dx*dx + dz*dz
+    if (length2 < 1e-10) return to
+    const span = Math.sqrt(length2) + BODY
+    let first = 1, hit: Walker | undefined
+    for (const w of this.people) {
+      const x = from.x - w.pos.x, z = from.z - w.pos.z
+      if (Math.abs(x) > span || Math.abs(z) > span || Math.abs(w.y - floor) > LEVEL) continue
+      const dot = x*dx + z*dz
+      if (dot >= 0) continue
+      const det = dot*dot - length2*(x*x + z*z - BODY*BODY)
+      if (det <= 0) continue
+      const t = Math.max(0, (-dot - Math.sqrt(det)) / length2)
+      if (t < first) { first = t; hit = w }
+    }
+    if (!hit) return to
+    const p = { x: from.x + dx*first, z: from.z + dz*first }
+    if (react && !hit.conflict && this.time >= hit.bumpAt && this.pavement.reachable(p, hit.pos, floor))
+      this.provoke(hit, p, 'bump')
+    return p
+  }
+  private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge') {
+    this.part(w)
+    w.helloUntil = w.replyUntil = w.reactUntil = w.yieldUntil = 0
+    w.freeAt = this.time + 8
+    w.bumpAt = this.time + 4.5
+    w.speed = 0
+    const hit = reason === 'hit', challenge = reason === 'challenge'
+    const counter = challenge || (hit && !w.seated && w.role !== 'teacher' && this.random() < 0.55)
+    w.conflict = { start: this.time, away: bearing(viewer, w.pos), push: challenge || w.seated ? 0 : hit ? 0.78 : 0.45,
+      counter, swing: -1, struck: false, severe: hit || challenge }
+    w.text = challenge ? line.warn : hit ? line.hurt[w.id % 3] : w.role === 'teacher' ? line.teacher : line.bump[w.id % 3]
+    w.pose = w.seated ? 'sit' : challenge ? 'guard' : 'recoil'
+    w.gestureProgress = 0
+    if (!hit) return
+    for (const o of this.people) {
+      if (o === w || o.conflict || o.chat || o.replyUntil > this.time || o.seated || Math.abs(o.y-w.y) > LEVEL) continue
+      if (dist(o.pos, w.pos) > 4.6 || !this.pavement.sight(o.pos, w.pos)) continue
+      o.text = line.stop
+      o.helloUntil = this.time + 1.6
+      o.freeAt = this.time + 8
+    }
+  }
+  strike(v: Witness) {
+    let best = Infinity, target: Walker | undefined
+    for (const w of this.people) {
+      const d = dist(v, w.pos)
+      if (d > 1.72 || Math.abs(w.y - v.y) > LEVEL) continue
+      const angle = Math.abs(deltaAngle(bearing(v, w.pos) - v.yaw))
+      const score = d + angle * 1.6
+      if (angle > 0.62 || score >= best || !this.pavement.reachable(v,w.pos,v.y)) continue
+      target = w
+      best = score
+    }
+    if (target) this.provoke(target, v, 'hit')
+    return target
+  }
+  private shift(w: Walker, heading: number, distance: number) {
+    const p = { x: w.pos.x + Math.sin(heading)*distance, z: w.pos.z + Math.cos(heading)*distance }
+    if (!this.pavement.canStep(p, w.y)) return
+    if (this.people.some(o => o !== w && Math.abs(o.y - w.y) < LEVEL && dist(o.pos, p) < 0.62)) return
+    Object.assign(w.pos, p)
+    w.y = w.role === 'runner' ? trackY : walkHeight(p.x, p.z, w.y)
+  }
+  private respond(w: Walker, v: Witness, d: number, angle: number, enabled: boolean) {
+    const c = w.conflict!
+    const elapsed = this.time - c.start
+    if (elapsed > (c.severe ? 4.8 : 3.2) || d > 8 || Math.abs(v.y-w.y) > 1.4) {
+      w.conflict = null
+      w.gestureProgress = 0
+      return false
+    }
+    w.speed = w.gaze = 0
+    if (w.seated) { w.pose = 'sit'; return true }
+    if (c.swing < 0) w.yaw = turn(w.yaw, angle, STEP * 8)
+    if (c.push && elapsed < 0.4) {
+      w.pose = 'recoil'
+      const f = w.gestureProgress = elapsed / 0.4
+      const step = c.push * (1 - f) * 0.4
+      const p = { x: w.pos.x + Math.sin(c.away)*step, z: w.pos.z + Math.cos(c.away)*step }
+      if (dist(v, p) >= BODY) this.shift(w, c.away, step)
+      return true
+    }
+    w.pose = 'angry'
+    w.gestureProgress = Math.min(1, elapsed / 2)
+    if (!enabled || elapsed > 3.2 || d > 4 || Math.abs(v.y - w.y) > LEVEL) c.counter = false
+    if (!c.counter) return true
+    if (c.swing < 0) {
+      if (!this.pavement.reachable(v, w.pos, v.y)) { c.counter = false; return true }
+      w.pose = 'guard'
+      if (elapsed < 0.68 || Math.abs(deltaAngle(angle - w.yaw)) > 0.3) return true
+      if (d > 1.22) {
+        const step = Math.min(1.85 * STEP, d - 1.2)
+        this.shift(w, angle, step)
+        w.pose = 'walk'
+        w.speed = 1.85
+        w.distance += step
+        return true
+      }
+      c.swing = this.time
+      w.text = line.danger
+    }
+    // 鎖定出拳那刻的方向；命中幀重新量距，側移、後退或隔著欄杆均可躲開。
+    w.pose = 'punch'
+    const f = w.gestureProgress = Math.min(1, (this.time - c.swing) / 0.68)
+    if (f >= 0.48 && !c.struck) {
+      c.struck = true
+      if (d <= 1.56 && Math.abs(deltaAngle(angle - w.yaw)) < 0.68 && this.pavement.reachable(w.pos, v, v.y))
+        this.onImpact?.(angle)
+    }
+    if (f >= 1) { c.counter = false; w.text = line.stop }
+    return true
+  }
   greet(w: Walker, viewer: Witness) {
+    if (w.conflict) {
+      if (Math.abs(viewer.y - w.y) > LEVEL) return false
+      if (dist(viewer, w.pos) > 3.65 || !this.pavement.reachable(viewer, w.pos, viewer.y)) return false
+      w.text = w.conflict.severe ? line.peace : line.calm
+      w.conflict = null
+      w.gestureProgress = 0
+      w.replyUntil = this.time + 2.75
+      w.bumpAt = this.time + 3
+      w.challengeAt = this.time + 40
+      return true
+    }
     if (dist(viewer, w.pos) > 3.65 || this.time < w.replyUntil || this.time < w.reactUntil || !this.pavement.sight(w.pos, viewer))
       return false
     this.part(w)
@@ -236,6 +384,7 @@ export class CrowdSim {
     for (const w of this.people)
       if (!w.seated && dist(w.pos, source) < 13 && this.pavement.sight(w.pos, source)) {
         this.part(w)
+        w.conflict = null
         w.reactUntil = this.time + 2.8
         w.replyUntil = w.helloUntil = 0
         w.freeAt = this.time + 9
@@ -245,6 +394,7 @@ export class CrowdSim {
   }
   private canChat(w: Walker) {
     return (
+      !w.conflict &&
       !w.chat &&
       !w.seated &&
       w.role !== 'runner' &&
@@ -274,7 +424,7 @@ export class CrowdSim {
       }
     }
   }
-  tick(viewer: Witness) {
+  tick(viewer: Witness, enabled = true) {
     this.time += STEP
     if (++this.tickCount % 6 === 0) this.encounter()
     for (const w of this.people) {
@@ -282,7 +432,22 @@ export class CrowdSim {
       const d = dist(w.pos, viewer),
         angle = bearing(w.pos, viewer),
         toViewer = deltaAngle(angle - w.yaw)
-      w.gaze = d < 3.9 && Math.abs(toViewer) < 1.45 ? clamp(toViewer, -0.74, 0.74) : 0.11 * Math.sin(this.time * 0.86 + w.id)
+      const sameLevel = Math.abs(viewer.y - w.y) <= LEVEL
+      if (d > 7 || !sameLevel) w.noticed = false
+      // 只有重新離開再靠近才是新相遇，停在眼前不會按幀反覆抽籤。
+      if (enabled && sameLevel && !w.noticed && !w.conflict && !w.seated && w.role === 'student' &&
+          d < 3.3 && Math.abs(toViewer) < 0.96 && this.pavement.reachable(w.pos, viewer, w.y)) {
+        w.noticed = true
+        if (this.time >= this.nextChallenge && this.time >= w.challengeAt && this.canChat(w)) {
+          w.challengeAt = this.time + 45
+          if (this.random() < 0.03) {
+            this.nextChallenge = this.time + 26
+            this.provoke(w, viewer, 'challenge')
+          }
+        }
+      }
+      if (w.conflict && this.respond(w, viewer, d, angle, enabled)) continue
+      w.gaze = sameLevel && d < 3.9 && Math.abs(toViewer) < 1.45 ? clamp(toViewer, -0.74, 0.74) : 0.11 * Math.sin(this.time * 0.86 + w.id)
       if (this.time < w.replyUntil || this.time < w.helloUntil) {
         w.speed = 0
         w.pose = w.seated ? 'sit' : this.time < w.replyUntil - 1.95 || this.time < w.helloUntil ? 'wave' : 'talk'
@@ -307,7 +472,7 @@ export class CrowdSim {
         this.part(w)
       }
       if (
-        d < 2.8 &&
+        sameLevel && enabled && d < 2.8 &&
         d > 0.95 &&
         this.time > this.helloAt &&
         this.canChat(w) &&
@@ -339,7 +504,7 @@ export class CrowdSim {
         w.yaw = turn(w.yaw, angle, 0.35)
         continue
       }
-      this.move(w, viewer, d)
+      this.move(w, viewer, sameLevel ? d : Infinity)
     }
   }
   private move(w: Walker, viewer: Witness, d: number) {

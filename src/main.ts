@@ -330,16 +330,16 @@ async function boot(): Promise<void> {
   const mobile = new MobileShell(uiRoot, resize)
   const paused = (): boolean => !!visits?.inCabin || !u.started || u.modalOpen || setp.open || mobile.rotateOpen || mobile.fsPromptOpen
   if (world.scene.userData.survey?.west) {
-    visits = new CampusAccess(explorer, () => !paused() && !cine.active && !story?.blocking, message => {
+    visits = new CampusAccess(explorer, () => !paused() && !cine.active && !story?.blocking && !explorer.seated, message => {
       pipeline.reset()
       u.setCaption(null)
       u.setHint('')
       if (message) u.toast(message, 3100)
     })
   }
-  story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active || !!visits?.inside)
+  story = new Story(explorer, world.scene, world.storyProps, new StoryUI(uiRoot), canvas, () => paused() || cine.active || !!visits?.inside || explorer.seated)
 
-  const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active || !!visits?.inside)
+  const crowd = new CampusCrowd(world, explorer, story, uiRoot, coarse, () => paused() || cine.active)
 
   const surfaces = coarse ? { update: () => {}, stats: { mobile: true } } : applyPBR(world.scene)
   if (pipeline.enabled) {

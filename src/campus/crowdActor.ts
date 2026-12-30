@@ -5,7 +5,22 @@ import { addHead } from './crowdHead'
 import { part as addMesh, reuse } from './crowdSurface'
 
 export type CampusRole = 'student' | 'teacher' | 'runner' | 'filmer'
-export type CampusPose = 'idle' | 'walk' | 'jog' | 'talk' | 'listen' | 'phone' | 'read' | 'film' | 'wave' | 'sit' | 'stretch'
+export type CampusPose =
+  | 'idle'
+  | 'walk'
+  | 'jog'
+  | 'talk'
+  | 'listen'
+  | 'phone'
+  | 'read'
+  | 'film'
+  | 'wave'
+  | 'sit'
+  | 'stretch'
+  | 'recoil'
+  | 'angry'
+  | 'punch'
+  | 'guard'
 
 function box(w: number, h: number, d: number) {
   return reuse(`box:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d))
@@ -23,6 +38,15 @@ function mixAngle(current: number, target: number, amount: number): number {
   while (delta > Math.PI) delta -= 2 * Math.PI
   while (delta < -Math.PI) delta += 2 * Math.PI
   return current + delta * amount
+}
+
+function clamp01(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
+}
+
+function smoothstep(value: number): number {
+  const t = clamp01(value)
+  return t * t * (3 - 2 * t)
 }
 
 export const PLAYER_EYE_HEIGHT = 1.65
@@ -68,7 +92,15 @@ export function makeCrowdActor(
   role: CampusRole,
 ): {
   root: THREE.Group
-  animate: (pose: CampusPose, time: number, speed: number, distance: number, gaze: number, dt: number) => void
+  animate: (
+    pose: CampusPose,
+    time: number,
+    speed: number,
+    distance: number,
+    gaze: number,
+    dt: number,
+    progress?: number,
+  ) => void
 } {
   const seed = (Math.imul((id + 53) ^ 0x39ac, 0x9e3779b1) ^ (id * 5701)) >>> 0
   const phaseOffset = (seed % 6283) / 1000
@@ -189,10 +221,19 @@ export function makeCrowdActor(
   let cameraZ = 0.12
   let cameraRotX = 0.45
 
-  const animate = (pose: CampusPose, time: number, speed: number, distance: number, gaze: number, dt: number): void => {
+  const animate = (
+    pose: CampusPose,
+    time: number,
+    speed: number,
+    distance: number,
+    gaze: number,
+    dt: number,
+    progress = 0,
+  ): void => {
     const frameDt = Math.min(Math.max(dt, 0), 0.1)
     const jointBlend = frameDt === 0 ? 0 : 1 - Math.exp(-12 * frameDt)
     const propBlend = frameDt === 0 ? 0 : 1 - Math.exp(-15 * frameDt)
+    const gestureProgress = clamp01(progress)
     const idleSway = Math.sin(time * 1.65 + phaseOffset)
     const idleBreath = Math.sin(time * 2.05 + phaseOffset * 0.7)
     const walkPhase = distance * 5.35 + phaseOffset
@@ -205,6 +246,7 @@ export function makeCrowdActor(
     let rigYTarget = 0
     let upperXTarget = idleBreath * 0.008
     let upperZTarget = idleSway * 0.012
+    let upperDepthTarget = 0
     let hipLTarget = idleSway * 0.018
     let hipRTarget = -idleSway * 0.018
     let kneeLTarget = 0.025
@@ -229,6 +271,7 @@ export function makeCrowdActor(
     let cameraYTarget = 0.245
     let cameraZTarget = 0.215
     let cameraRotTarget = 0.45
+    const gestureArms = pose === 'angry' || pose === 'punch' || pose === 'guard'
 
     switch (pose) {
       case 'walk':
@@ -352,6 +395,38 @@ export function makeCrowdActor(
         headXTarget = -0.035
         upperXTarget = -0.02
         break
+      case 'recoil':
+        // The pelvis and feet stay planted while the upper body leans backwards.
+        upperXTarget = -0.14
+        upperDepthTarget = -0.055
+        shoulderLTarget = -0.4
+        shoulderRTarget = -0.47
+        elbowLTarget = -0.46
+        elbowRTarget = -0.5
+        headXTarget = -0.045
+        headYTarget = gaze
+        break
+      case 'angry':
+        // Actors face local +Z. The IK target below therefore points at an opponent
+        // in front of the actor instead of silently mirroring the gesture backwards.
+        upperXTarget = 0.035
+        upperDepthTarget = 0.018
+        headXTarget = 0.035
+        headYTarget = gaze
+        headZTarget = -0.025
+        break
+      case 'punch':
+        upperXTarget = 0.045
+        upperDepthTarget = 0.012
+        headXTarget = 0.015
+        headYTarget = gaze
+        break
+      case 'guard':
+        upperXTarget = -0.018
+        upperDepthTarget = -0.008
+        headXTarget = 0.02
+        headYTarget = gaze
+        break
       case 'idle':
         break
     }
@@ -359,6 +434,7 @@ export function makeCrowdActor(
     rigY = mix(rigY, rigYTarget, jointBlend)
     upper.rotation.x = mix(upper.rotation.x, upperXTarget, jointBlend)
     upper.rotation.z = mix(upper.rotation.z, upperZTarget, jointBlend)
+    upper.position.z = mix(upper.position.z, upperDepthTarget, jointBlend)
 
     leftLeg.hip.rotation.x = mix(leftLeg.hip.rotation.x, hipLTarget, jointBlend)
     rightLeg.hip.rotation.x = mix(rightLeg.hip.rotation.x, hipRTarget, jointBlend)
@@ -369,24 +445,35 @@ export function makeCrowdActor(
     const reachR = 0.44 * (Math.cos(rightLeg.hip.rotation.x) + Math.cos(rightLeg.hip.rotation.x + rightLeg.knee.rotation.x))
     rig.position.y = rigY + (pose === 'walk' || pose === 'jog' ? Math.max(-0.095, Math.max(reachL, reachR) - hipHeight) : 0)
     const aiming = pose === 'read' || pose === 'sit' || pose === 'film'
-    for (const arm of [leftArm, rightArm]) {
-      const w = arm === rightArm && pose === 'wave'
-      arm.hand.rotation.y = mix(arm.hand.rotation.y, w ? 0 : aiming ? 0 : (arm === leftArm ? -1 : 1) * 1.1, jointBlend)
-      if (aiming || (role === 'filmer' && pose !== 'phone' && (!w || arm === leftArm)) || (pose === 'phone' && arm === rightArm))
-        continue
-      arm.elbow.rotation.z = mix(arm.elbow.rotation.z, w ? 0.35 + Math.sin(time * 7 + phaseOffset) * 0.29 : 0, jointBlend)
-      arm.shoulder.rotation.z *= 1 - jointBlend
-      arm.shoulder.rotation.y *= 1 - jointBlend
-      arm.elbow.rotation.y *= 1 - jointBlend
+    if (gestureArms) {
+      // The gesture targets below do the actual pointing/punching/guarding. Clear
+      // old side offsets first so switching from wave or film cannot twist an arm.
+      for (const arm of [leftArm, rightArm]) {
+        arm.hand.rotation.y = mix(arm.hand.rotation.y, 0, jointBlend)
+        arm.hand.rotation.z = mix(arm.hand.rotation.z, 0, jointBlend)
+        arm.shoulder.rotation.z = mix(arm.shoulder.rotation.z, 0, jointBlend)
+        arm.shoulder.rotation.y = mix(arm.shoulder.rotation.y, 0, jointBlend)
+      }
+    } else {
+      for (const arm of [leftArm, rightArm]) {
+        const w = arm === rightArm && pose === 'wave'
+        arm.hand.rotation.y = mix(arm.hand.rotation.y, w ? 0 : aiming ? 0 : (arm === leftArm ? -1 : 1) * 1.1, jointBlend)
+        if (aiming || (role === 'filmer' && pose !== 'phone' && (!w || arm === leftArm)) || (pose === 'phone' && arm === rightArm))
+          continue
+        arm.elbow.rotation.z = mix(arm.elbow.rotation.z, w ? 0.35 + Math.sin(time * 7 + phaseOffset) * 0.29 : 0, jointBlend)
+        arm.shoulder.rotation.z *= 1 - jointBlend
+        arm.shoulder.rotation.y *= 1 - jointBlend
+        arm.elbow.rotation.y *= 1 - jointBlend
+      }
+      if (!aiming && (role !== 'filmer' || pose === 'phone'))
+        leftArm.shoulder.rotation.x = mix(leftArm.shoulder.rotation.x, shoulderLTarget, jointBlend)
+      if (!aiming && pose !== 'phone' && (role !== 'filmer' || pose === 'wave'))
+        rightArm.shoulder.rotation.x = mix(rightArm.shoulder.rotation.x, shoulderRTarget, jointBlend)
+      if (!aiming && (role !== 'filmer' || pose === 'phone'))
+        leftArm.elbow.rotation.x = mix(leftArm.elbow.rotation.x, elbowLTarget, jointBlend)
+      if (!aiming && pose !== 'phone' && (role !== 'filmer' || pose === 'wave'))
+        rightArm.elbow.rotation.x = mix(rightArm.elbow.rotation.x, elbowRTarget, jointBlend)
     }
-    if (!aiming && (role !== 'filmer' || pose === 'phone'))
-      leftArm.shoulder.rotation.x = mix(leftArm.shoulder.rotation.x, shoulderLTarget, jointBlend)
-    if (!aiming && pose !== 'phone' && (role !== 'filmer' || pose === 'wave'))
-      rightArm.shoulder.rotation.x = mix(rightArm.shoulder.rotation.x, shoulderRTarget, jointBlend)
-    if (!aiming && (role !== 'filmer' || pose === 'phone'))
-      leftArm.elbow.rotation.x = mix(leftArm.elbow.rotation.x, elbowLTarget, jointBlend)
-    if (!aiming && pose !== 'phone' && (role !== 'filmer' || pose === 'wave'))
-      rightArm.elbow.rotation.x = mix(rightArm.elbow.rotation.x, elbowRTarget, jointBlend)
     head.rotation.x = mix(head.rotation.x, headXTarget, jointBlend)
     head.rotation.y = mixAngle(head.rotation.y, headYTarget, jointBlend)
     head.rotation.z = mix(head.rotation.z, headZTarget, jointBlend)
@@ -414,7 +501,7 @@ export function makeCrowdActor(
 
     book.visible = pose === 'read' || pose === 'sit'
     phone.visible = pose === 'phone'
-    cameraProp.visible = pose === 'film' || (role === 'filmer' && !book.visible && !phone.visible)
+    cameraProp.visible = pose === 'film' || (role === 'filmer' && !book.visible && !phone.visible && pose !== 'recoil' && !gestureArms)
     if (book.visible) {
       gripL(-0.137, bookY - 0.019, bookZ, jointBlend)
       gripR(0.137, bookY - 0.019, bookZ, jointBlend)
@@ -423,8 +510,24 @@ export function makeCrowdActor(
       gripL(-0.079, cameraY - 0.016, cameraZ, jointBlend)
       if (pose !== 'wave') gripR(0.077, cameraY - 0.016, cameraZ, jointBlend)
     }
-    if (clipboard) clipboard.visible = pose !== 'read' && pose !== 'sit' && pose !== 'film'
-    if (pose === 'walk' || pose === 'jog' || pose === 'stretch') {
+    if (pose === 'angry') {
+      // +Z is forward for every actor; do not negate this target for the right side.
+      gripR(0.16, 0.48, 0.46, jointBlend)
+      gripL(-0.27, 0.17, 0.13, jointBlend)
+    } else if (pose === 'punch') {
+      // The fist reaches its furthest +Z point exactly at progress 0.48, then returns.
+      const extension =
+        gestureProgress <= 0.48
+          ? smoothstep(gestureProgress / 0.48)
+          : 1 - smoothstep((gestureProgress - 0.48) / 0.52)
+      gripR(0.16 - extension * 0.11, 0.52 + extension * 0.07, 0.18 + extension * 0.45, jointBlend)
+      gripL(-0.18, 0.5, 0.21, jointBlend)
+    } else if (pose === 'guard') {
+      gripL(-0.18, 0.53, 0.23, jointBlend)
+      gripR(0.18, 0.53, 0.23, jointBlend)
+    }
+    if (clipboard) clipboard.visible = pose !== 'read' && pose !== 'sit' && pose !== 'film' && pose !== 'recoil' && !gestureArms
+    if (pose === 'walk' || pose === 'jog' || pose === 'stretch' || pose === 'recoil' || gestureArms) {
       // 重用包圍盒，只測雙腿，避免每人每幀重算上衣、五官與手持物。
       rig.updateWorldMatrix(true, false)
       bounds.setFromObject(leftLeg.hip).expandByObject(rightLeg.hip)

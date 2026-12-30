@@ -108,7 +108,7 @@ export class Pavement {
       ...obstacles,
       ...guardLane,
       { x: -54, z: -43, r: 2.45 },
-      ...[-20.5, -17.5, -15].map((x) => ({ x, z: -47.85, r: 0.94 })),
+      ...(westEnabled ? [] : [-20.5, -17.5, -15].map((x) => ({ x, z: -47.85, r: 0.94 }))),
     ]) {
       const r = o.r + 0.5
       for (let x = Math.floor((o.x - r) / 4); x <= Math.floor((o.x + r) / 4); x++)
@@ -127,6 +127,21 @@ export class Pavement {
   }
   canStep(p: Vec2, y: number) {
     return this.clear(p,y) && Math.abs(walkHeight(p.x, p.z, y) - y) < 0.48
+  }
+  // 近身互動除視線外也要檢查實體欄杆和高障礙，矮椅則不擋手。
+  reachable(a: Vec2, b: Vec2, floor: number) {
+    if (this.rails && dist(this.rails.move(a, b, floor, false), b) > 0.001) return false
+    const n = Math.ceil(dist(a, b) / 0.16)
+    for (let i = 1; i < n; i++) {
+      const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n
+      if (insideSolid({ x, z }, 0.02)) return false
+      const objects = this.grid.get(key(Math.floor(x / 4), Math.floor(z / 4)))
+      if (objects) for (const o of objects) {
+        if ((o.h ?? Infinity) < 1 || (o.minFloor ?? -Infinity) > floor) continue
+        if ((x-o.x)**2 + (z-o.z)**2 < (o.r + 0.03)**2) return false
+      }
+    }
+    return true
   }
   // 禁止隔著建築與牆角交談；校園地形落差另由呼叫端檢查。
   sight(a: Vec2, b: Vec2) {

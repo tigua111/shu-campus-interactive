@@ -1,4 +1,5 @@
 import { accessStep, type Blocker, type IndoorWalk, type Landing } from './accessWalk'
+import type { CampusSeat } from './campusSeats'
 import { inWest, westStep } from './westWalk'
 import { worldRails } from './railCollision'
 import * as THREE from 'three'
@@ -83,6 +84,33 @@ export class Explorer {
   private fovBase = 0
   /** 移動過濾器：可逐步限制移動範圍（保留給擴充使用） */
   moveFilter: ((from: Vec2, to: Vec2) => Vec2) | null = null
+  npcFilter?: (from: Vec2, to: Vec2, floor: number) => Vec2
+  private chair?: CampusSeat
+  private sitAmount = 0
+  private rising = false
+  private sitTurn = 0
+  get seated() { return !!this.chair && !this.rising }
+  // 保留腳下合法的站立點，起身時不需要從椅子或牆內解碰撞。
+  sit(chair: CampusSeat) {
+    if (this.air || this.locked || this.mode !== 'walk' || this.chair) return false
+    this.chair = chair
+    this.rising = false
+    this.sitTurn = Math.atan2(Math.sin(chair.yaw - this.yaw), Math.cos(chair.yaw - this.yaw))
+    this.vel.x = this.vel.z = 0
+    this.jumpQueued = false
+    this.touchMove = { x: 0, y: 0 }
+    this.keys.clear()
+    this.pitch = -0.1
+    return true
+  }
+  stand() { this.rising = true }
+  knockBack(angle: number) {
+    if (this.chair || this.locked || this.mode !== 'walk' || this.room) return
+    // 讓既有的行走摩擦、欄杆及建築碰撞處理衝量，不直接傳送玩家。
+    this.vel.x = Math.sin(angle) * 10
+    this.vel.z = Math.cos(angle) * 10
+    if (!this.reducedMotion) this.camFx.kick = 0.09
+  }
   room?: IndoorWalk
   accessBlocked?: Blocker
   private eyeY = groundHeight(START.pos.x, START.pos.z) + EYE
@@ -202,6 +230,7 @@ export class Explorer {
   /** 跳躍（空白鍵／手機「跳」按鈕）。俯瞰與電影導覽中不作用；已在空中則忽略。 */
   jump(): boolean {
     if (this.locked || this.mode !== 'walk') return false
+    if (this.chair) { this.stand(); return true }
     if (this.air || this.room) return false
     this.jumpQueued = true
     return true
@@ -364,6 +393,11 @@ export class Explorer {
       }
     }
     const len = Math.hypot(mx, my)
+    if (this.chair && len > 0.14) this.stand()
+    if (this.chair && this.seated) {
+      this.applyWalkCamera(dt)
+      return
+    }
     if (len > 1) {
       mx /= len
       my /= len
@@ -398,7 +432,8 @@ export class Explorer {
         if (this.moveFilter) next = this.moveFilter(this.pos, next)
         if (inStairZone(next.x, next.z) || inStairZone(this.pos.x, this.pos.z)) next = this.stepLimit(this.pos, next)
         next = rails?.move(this.pos, next, this.floorY, false) ?? next
-        this.pos = this.accessBlocked ? accessStep(this.pos, next, this.floorY, this.accessBlocked) : next
+        if (this.accessBlocked) next = accessStep(this.pos, next, this.floorY, this.accessBlocked)
+        this.pos = this.npcFilter?.(this.pos, next, this.floorY) ?? next
       }
     }
     if (!this.room) this.updateVertical(dt)
@@ -450,6 +485,8 @@ export class Explorer {
   private land(dip: boolean): void {
     if (dip && !this.reducedMotion) this.landDip = Math.min(0.14, Math.max(0, -this.vy) * 0.018)
     if (!dip) {
+      this.chair = undefined
+      this.sitAmount = 0
       this.perch = 0
       this.landDip = 0
     }
@@ -604,6 +641,19 @@ export class Explorer {
     this.landDip *= Math.exp(-dt * 9)
     if (this.landDip < 0.002) this.landDip = 0
     this.camera.position.set(this.pos.x, this.eyeY + this.camFx.dy - this.landDip, this.pos.z)
+    if (this.chair) {
+      const ease = (x: number) => x*x*(3-2*x)
+      const before = ease(this.sitAmount)
+      const step = this.reducedMotion ? 1 : dt * (this.rising ? 4 : 2.4)
+      this.sitAmount = THREE.MathUtils.clamp(this.sitAmount + (this.rising ? -step : step), 0, 1)
+      const f = ease(this.sitAmount)
+      if (!this.rising) this.yaw += this.sitTurn * (f - before)
+      const p = this.camera.position, c = this.chair
+      p.x += (c.x - p.x) * f
+      p.y += (c.y + 0.77 - p.y) * f
+      p.z += (c.z - p.z) * f
+      if (this.rising && f === 0) this.chair = undefined
+    }
     const sh = this.reducedMotion ? 0 : this.camFx.shake
     const jx = sh ? (Math.random() - 0.5) * sh : 0
     const jy = sh ? (Math.random() - 0.5) * sh : 0
