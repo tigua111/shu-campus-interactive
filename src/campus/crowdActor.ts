@@ -29,6 +29,21 @@ function cylinder(t: number, b: number, h: number, n: number) {
   return reuse(`cyl:${t}:${b}:${h}:${n}`, () => new THREE.CylinderGeometry(t, b, h, n))
 }
 
+/** 手搖杯保持直立，手掌由握點反解；各杯型零件共用幾何。 */
+function teaCup(upper: THREE.Group, id: number) {
+  const cup = new THREE.Group()
+  cup.name = 'campus-tea'
+  upper.add(cup)
+  addMesh(cup, cylinder(0.047, 0.033, 0.153, 14), [0xd7a674, 0xa6b978, 0xb2763d][id % 3])
+  addMesh(cup, cylinder(0.049, 0.048, 0.009, 14), 0xfff8e1).position.y = 0.077
+  addMesh(cup, cylinder(0.043, 0.039, 0.042, 14), 0x8a1732).position.y = 0.004
+  const straw = addMesh(cup, cylinder(0.0055, 0.0055, 0.105, 8), 0x38252a)
+  straw.position.set(0.006, 0.124, -0.02)
+  straw.rotation.x = -0.44
+  cup.visible = false
+  return cup
+}
+
 function mix(current: number, target: number, amount: number): number {
   return current + (target - current) * amount
 }
@@ -119,7 +134,8 @@ export function makeCrowdActor(
   upper.position.y = hipHeight
   rig.add(upper)
   const shirt = dress(rig, upper, outfit, id, seed)
-  const head = addHead(upper, outfit.face, outfit.female, teacher, runner, seed)
+  const { head, emote } = addHead(upper, outfit.face, outfit.female, teacher, runner, seed)
+  const drink = role === 'student' && id % 4 === 0 ? teaCup(upper, id) : null
   const leftArm = makeArm(upper, -1, skin, sleeve, runner),
     rightArm = makeArm(upper, 1, skin, sleeve, runner)
   // 從同件上衣的側面取樣，延續針織紋理，領口與門襟不應重複到袖子上。
@@ -133,7 +149,7 @@ export function makeCrowdActor(
             pos = g.getAttribute('position'),
             uv = []
           for (let i = 0; i < pos.count; i++) {
-            const u = 0.158 + pos.getX(i) * 0.73
+            const u = 0.075 + pos.getX(i) * 0.54
             const v = (piece.parent === arm.shoulder ? 0.235 : 0.621) - pos.getY(i) * 1.13
             uv.push(((outfit.top % 3) + u) / 3, 1 - (Math.floor(outfit.top / 3) + v) / 2)
           }
@@ -220,6 +236,7 @@ export function makeCrowdActor(
   let cameraY = 0.18
   let cameraZ = 0.12
   let cameraRotX = 0.45
+  let sip = 0
 
   const animate = (
     pose: CampusPose,
@@ -231,7 +248,7 @@ export function makeCrowdActor(
     progress = 0,
   ): void => {
     const frameDt = Math.min(Math.max(dt, 0), 0.1)
-    const jointBlend = frameDt === 0 ? 0 : 1 - Math.exp(-12 * frameDt)
+    const jointBlend = 1 - Math.exp(-(pose === 'recoil' ? 32 : pose === 'punch' ? 22 : 12) * frameDt)
     const propBlend = frameDt === 0 ? 0 : 1 - Math.exp(-15 * frameDt)
     const gestureProgress = clamp01(progress)
     const idleSway = Math.sin(time * 1.65 + phaseOffset)
@@ -272,6 +289,7 @@ export function makeCrowdActor(
     let cameraZTarget = 0.215
     let cameraRotTarget = 0.45
     const gestureArms = pose === 'angry' || pose === 'punch' || pose === 'guard'
+    emote(pose === 'recoil' ? 'flinch' : gestureArms ? 'tense' : 'relaxed')
 
     switch (pose) {
       case 'walk':
@@ -308,6 +326,7 @@ export function makeCrowdActor(
         upperXTarget = 0.018 + idleBreath * 0.009
         upperZTarget = gesture * 0.018
         headYTarget = gaze + gesture * 0.045
+        headXTarget = 0.036 * Math.sin(time * 6.1 + phaseOffset) + 0.02 * gesture
         headZTarget = gesture2 * 0.025
         break
       }
@@ -316,7 +335,7 @@ export function makeCrowdActor(
         shoulderRTarget = -0.02
         elbowLTarget = 0.12
         elbowRTarget = 0.1
-        headXTarget = 0.075
+        headXTarget = 0.04 + 0.085 * Math.max(0, Math.sin(time * 3.4 + phaseOffset)) ** 4
         headYTarget = gaze + 0.12
         headZTarget = 0.035
         upperZTarget = -0.012
@@ -395,17 +414,22 @@ export function makeCrowdActor(
         headXTarget = -0.035
         upperXTarget = -0.02
         break
-      case 'recoil':
-        // The pelvis and feet stay planted while the upper body leans backwards.
-        upperXTarget = -0.14
-        upperDepthTarget = -0.055
-        shoulderLTarget = -0.4
-        shoulderRTarget = -0.47
-        elbowLTarget = -0.46
-        elbowRTarget = -0.5
-        headXTarget = -0.045
-        headYTarget = gaze
+      case 'recoil': {
+        // 上身先吃到衝擊，再屈肘護身、回穩。根節點的退距仍交給碰撞解算。
+        const snap = 1 - smoothstep(gestureProgress)
+        const side = id % 2 ? 1 : -1
+        upperXTarget = 0.045 - 0.32 * snap
+        upperZTarget = side * 0.095 * snap
+        upperDepthTarget = -0.057 * snap
+        shoulderLTarget = -0.46 - 0.17 * snap
+        shoulderRTarget = -0.61 + 0.17 * snap
+        elbowLTarget = -1.32 + 0.7 * snap
+        elbowRTarget = -1.25 + 0.52 * snap
+        headXTarget = 0.09 - 0.27 * snap
+        headYTarget = gaze + side * 0.29 * snap
+        headZTarget = side * 0.1 * snap
         break
+      }
       case 'angry':
         // Actors face local +Z. The IK target below therefore points at an opponent
         // in front of the actor instead of silently mirroring the gesture backwards.
@@ -431,6 +455,15 @@ export function makeCrowdActor(
         break
     }
 
+    if (drink) {
+      drink.visible = ['walk', 'idle', 'listen', 'talk', 'wave', 'phone'].includes(pose)
+      const pause = pose === 'listen' || pose === 'idle'
+      const beat = (time + phaseOffset) % 8.5
+      sip = mix(sip, pause && beat > 5 && beat < 6.5 ? 1 : 0, 1 - Math.exp(-7 * frameDt))
+      headXTarget += sip * 0.12
+      headYTarget *= 1 - sip
+      drink.position.set(-0.17 + 0.163 * sip, 0.255 + 0.203 * sip + idleBreath * 0.007, 0.27 - 0.1 * sip)
+    }
     rigY = mix(rigY, rigYTarget, jointBlend)
     upper.rotation.x = mix(upper.rotation.x, upperXTarget, jointBlend)
     upper.rotation.z = mix(upper.rotation.z, upperZTarget, jointBlend)
@@ -502,6 +535,10 @@ export function makeCrowdActor(
     book.visible = pose === 'read' || pose === 'sit'
     phone.visible = pose === 'phone'
     cameraProp.visible = pose === 'film' || (role === 'filmer' && !book.visible && !phone.visible && pose !== 'recoil' && !gestureArms)
+    if (drink?.visible) {
+      const p = drink.position
+      gripL(p.x - 0.029, p.y - 0.012, p.z + 0.009, 1)
+    }
     if (book.visible) {
       gripL(-0.137, bookY - 0.019, bookZ, jointBlend)
       gripR(0.137, bookY - 0.019, bookZ, jointBlend)

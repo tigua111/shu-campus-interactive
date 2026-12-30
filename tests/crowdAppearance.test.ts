@@ -93,3 +93,23 @@ it('坐姿以實際骨盆支撐點對齊座面；近距離與遠距離不改變�
   expect(profile.seatSupportOffset).toBeCloseTo(0.418, 3)
   expect(supportY).toBeCloseTo(profile.seatSupportOffset, 4)
 })
+
+it('手搖飲隨姿勢收起；受擊、戒備和放鬆使用不同臉部網格，結束後回復', () => {
+  const { root, animate } = makeCrowdActor(0, 'student')
+  const cup = root.getObjectByName('campus-tea')!
+  let face!: THREE.Mesh
+  root.traverse(o => { if (o instanceof THREE.Mesh && o.geometry.userData.atlas === 'face') face = o })
+  animate('talk', 1, 0, 0, 0, 0.1)
+  expect(cup.visible).toBe(true)
+  const relaxed = face.geometry
+  animate('recoil', 2, 0, 0, 0, 0.1, 0.25)
+  const flinch = face.geometry
+  expect(cup.visible).toBe(false)
+  animate('guard', 3, 0, 0, 0, 0.1)
+  expect(new Set([relaxed, flinch, face.geometry]).size).toBe(3)
+  expect(cup.visible).toBe(false)
+  animate('idle', 4, 0, 0, 0, 0.1)
+  expect(cup.visible).toBe(true)
+  expect(face.geometry).toBe(relaxed)
+  expect(makeCrowdActor(8, 'teacher').root.getObjectByName('campus-tea')).toBeUndefined()
+})

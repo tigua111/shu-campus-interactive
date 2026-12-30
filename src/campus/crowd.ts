@@ -3,6 +3,7 @@ import { campusSeats, type CampusSeat } from './campusSeats'
 import { actionText } from './actionText'
 import { FistView } from './fistView'
 import { unlockAudio, sfx } from './sfx'
+import { HIT_FEEL, chargeAmount, crossedHitFrame, strikePlan } from './hitFeel'
 import { floorAt } from './westWalk'
 import { TourCast } from './tourCast'
 import { inWest } from './westWalk'
@@ -142,8 +143,17 @@ export class CampusCrowd {
   private readonly fists: FistView
   private seat?: CampusSeat
   private progress = -1
+  private charging = false
+  private chargeTime = 0
+  private attackDuration: number = HIT_FEEL.quickDurationSeconds
+  private hitAt: number = HIT_FEEL.quickHitAt
+  private hitStop = 0
+  private recoil = 0
+  private hitResolved = false
   private left = true
   private flash = 0
+  private flashDuration = 0.38
+  private impactKind: 'hit' | 'hurt' | null = null
   private lastHit: number | null = null
   private readonly graphics: CrowdRenderer
   private readonly prompt = document.createElement('button')
@@ -177,13 +187,21 @@ export class CampusCrowd {
     this.sim.onImpact = (angle) => {
       explorer.knockBack(angle)
       sfx.thud()
-      this.flash = 0.38
+      this.showImpact('hurt', 0.38)
+      this.vibrate(18)
     }
     this.maxPeople = coarse ? 13 : 21
     this.graphics = new CrowdRenderer(this.maxPeople)
     this.graphics.group.visible = false
     world.scene.add(this.graphics.group)
-    const button = (el: HTMLButtonElement, name: string, code: string, label: string, use: () => boolean) => {
+    const button = (
+      el: HTMLButtonElement,
+      name: string,
+      code: string,
+      label: string,
+      use: () => boolean,
+      press?: { start: () => boolean; end: () => boolean },
+    ) => {
       el.type = 'button'
       el.className = name + (coarse ? ' npc-touch' : '')
       el.hidden = true
@@ -193,21 +211,64 @@ export class CampusCrowd {
         el.append(key)
       }
       el.append(label)
+      let pointerId: number | null = null
+      let keyPressed = false
+      const endPress = () => {
+        if (!press) return false
+        const ended = press.end()
+        pointerId = null
+        keyPressed = false
+        return ended
+      }
       el.addEventListener('pointerdown', e => {
         e.preventDefault()
         e.stopPropagation()
-        if (e.button === 0) use()
+        if (e.button !== 0) return
+        if (!press) { use(); return }
+        if (press.start()) {
+          pointerId = e.pointerId
+          el.setPointerCapture?.(e.pointerId)
+        }
       })
-      el.addEventListener('click', e => { if (e.detail === 0) use() })
+      el.addEventListener('pointerup', e => {
+        if (press && pointerId === e.pointerId) endPress()
+      })
+      el.addEventListener('pointercancel', e => {
+        if (press && pointerId === e.pointerId) {
+          pointerId = null
+          this.cancelSwing()
+        }
+      })
+      window.addEventListener('pointerup', e => {
+        if (press && pointerId === e.pointerId) endPress()
+      })
+      el.addEventListener('click', e => {
+        if (e.detail !== 0) return
+        if (!press) { use(); return }
+        if (press.start()) press.end()
+      })
       window.addEventListener('keydown', e => {
         if (e.code !== 'Key' + code || e.repeat || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
         if ((e.target as Element)?.closest?.('input,textarea,select,[contenteditable]')) return
-        if (use()) e.preventDefault()
+        const acted = press ? press.start() : use()
+        if (acted) {
+          keyPressed = !!press
+          e.preventDefault()
+        }
+      })
+      window.addEventListener('keyup', e => {
+        if (press && e.code === 'Key' + code && keyPressed) {
+          endPress()
+          e.preventDefault()
+        }
       })
       ui.append(el)
     }
     button(this.prompt, 'npc-greet', 'E', campusText('greet'), () => this.greet())
-    button(this.punch, 'npc-hit', 'J', actionText.hit, () => this.swing())
+    button(this.punch, 'npc-hit', 'J', actionText.hit, () => this.swing(), {
+      start: () => this.beginSwing(),
+      end: () => this.releaseSwing(),
+    })
     button(this.chair, 'npc-chair', 'C', actionText.sit, () => this.toggleSeat())
     this.impact.hidden = true
     this.impact.className = 'npc-impact'
@@ -217,19 +278,63 @@ export class CampusCrowd {
     this.bubble.setAttribute('role', 'status')
     this.bubble.append(this.speaker, this.line)
     ui.append(this.bubble, this.impact)
+    window.addEventListener('blur', () => {
+      if (this.charging) this.cancelSwing()
+    })
   }
   private canAct() {
     const e = this.explorer
     return e.mode === 'walk' && !e.locked && !this.blocked() && !this.story.blocking && !this.story.equipped
   }
   private swing() {
+    if (!this.beginSwing()) return false
+    return this.releaseSwing()
+  }
+  private beginSwing() {
     if (!this.available || !this.canAct() || this.explorer.seated || this.explorer.room || this.progress >= 0) return false
     unlockAudio()
-    sfx.whoosh()
     this.progress = 0
+    this.charging = true
+    this.chargeTime = 0
+    this.hitStop = 0
+    this.recoil = 0
+    this.hitResolved = false
     this.left = !this.left
     this.lastHit = null
     return true
+  }
+  private releaseSwing() {
+    if (!this.charging) return false
+    const plan = strikePlan(this.chargeTime)
+    this.charging = false
+    this.attackDuration = plan.duration
+    this.hitAt = plan.hitAt
+    sfx.whoosh(plan.charged)
+    return true
+  }
+  private cancelSwing() {
+    this.progress = -1
+    this.charging = false
+    this.chargeTime = 0
+    this.hitStop = 0
+    this.recoil = 0
+    this.hitResolved = false
+    this.punch.classList.remove('charge', 'swing')
+    this.punch.style.removeProperty('--npc-charge-angle')
+  }
+  private showImpact(kind: 'hit' | 'hurt', duration: number) {
+    this.impactKind = kind
+    this.flashDuration = duration
+    if (this.explorer.reducedMotion) {
+      this.flash = 0
+      this.impactKind = null
+      return
+    }
+    this.flash = duration
+  }
+  private vibrate(duration: number) {
+    if (this.explorer.reducedMotion || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
+    try { navigator.vibrate(duration) } catch { /* vibration is optional */ }
   }
   private nearbySeat() {
     const e = this.explorer, p = e.pos, y = e.debugState().floor
@@ -275,23 +380,53 @@ export class CampusCrowd {
     const label = e.seated ? actionText.stand : actionText.sit
     if (this.chair.lastChild!.textContent !== label) this.chair.lastChild!.textContent = label
     this.punch.hidden = !this.available
-    if (!this.available) { this.progress = -1; this.flash = 0 }
-    this.impact.hidden = this.flash <= 0
+    if (!this.available) {
+      this.cancelSwing()
+      this.flash = 0
+      this.impactKind = null
+    }
+    this.impact.hidden = this.flash <= 0 || this.explorer.reducedMotion
+    this.impact.classList.toggle('hit-confirm', this.impactKind === 'hit' && this.flash > 0)
+    this.impact.classList.toggle('hurt', this.impactKind === 'hurt' && this.flash > 0)
     if (this.flash > 0) {
-      this.impact.style.opacity = String(this.flash / 0.38)
+      this.impact.style.opacity = String(this.flash / Math.max(0.001, this.flashDuration))
       this.flash -= dt
+      if (this.flash <= 0) this.impactKind = null
     }
     if (this.progress >= 0) {
-      const previous = this.progress
-      this.progress += dt / 0.5
-      if (previous < 0.45 && this.progress >= 0.45 && Math.abs(e.pitch) < 0.95) {
-        const target = this.sim.strike(this.viewer)
-        if (target) { this.lastHit = target.id; sfx.thud() }
+      if (this.charging) {
+        this.chargeTime = Math.min(HIT_FEEL.fullChargeSeconds, this.chargeTime + Math.max(0, dt))
+      } else if (this.hitStop > 0) {
+        this.hitStop = Math.max(0, this.hitStop - Math.max(0, dt))
+      } else {
+        const previous = this.progress
+        this.progress += dt / this.attackDuration
+        if (!this.hitResolved && crossedHitFrame(previous, this.progress, this.hitAt)) {
+          this.hitResolved = true
+          const charged = this.attackDuration === HIT_FEEL.chargedDurationSeconds
+          const target = Math.abs(e.pitch) < 0.95 ? this.sim.strike(this.viewer, charged) : undefined
+          if (target) {
+            this.lastHit = target.id
+            this.showImpact('hit', 0.12)
+            this.progress = this.hitAt
+            this.hitStop = this.explorer.reducedMotion ? 0 : HIT_FEEL.hitStopSeconds
+            this.recoil = this.explorer.reducedMotion ? 0 : 1
+            sfx.punchHit(charged ? 1.1 : 1)
+            this.vibrate(charged ? 20 : 12)
+          } else {
+            sfx.punchMiss()
+          }
+        }
+        if (this.progress >= 1) this.progress = -1
       }
-      if (this.progress >= 1) this.progress = -1
     }
+    if (!this.charging && !this.hitStop) this.recoil = Math.max(0, this.recoil - Math.max(0, dt) / HIT_FEEL.recoilSeconds)
+    const charge = this.progress >= 0 ? chargeAmount(this.chargeTime) : 0
+    this.punch.classList.toggle('charge', this.charging)
     this.punch.classList.toggle('swing', this.progress >= 0)
-    this.fists.update(e.camera, this.progress, this.left)
+    if (this.charging) this.punch.style.setProperty('--npc-charge-angle', `${charge * 360}deg`)
+    else this.punch.style.removeProperty('--npc-charge-angle')
+    this.fists.update(e.camera, this.progress, this.left, charge, this.hitAt, this.hitStop ? 0 : this.recoil)
   }
   private greet() {
     if (
@@ -340,6 +475,9 @@ export class CampusCrowd {
   tour(t: number) {
     this.prompt.hidden = this.bubble.hidden = true
     this.available = false
+    this.cancelSwing()
+    this.flash = 0
+    this.impactKind = null
     const students = (this.cast ??= new TourCast()).sample(t)
     this.graphics.group.visible = students.length !== 0
     if (!students.length) return
@@ -446,7 +584,7 @@ export class CampusCrowd {
       seated: this.explorer.seated,
       punch: this.progress,
       lastHit: this.lastHit,
-      hurt: this.flash > 0,
+      hurt: this.impactKind === 'hurt' && this.flash > 0,
       chats: this.sim.chats,
       time: this.sim.time,
     }

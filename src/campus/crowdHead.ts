@@ -3,20 +3,32 @@ import { Surface, part, reuse, loft, piping } from './crowdSurface'
 import fit from './crowdFit.json'
 
 // 由原創正面材質的五官定位點對齊至平均臉，xyz 為 0.1 mm；共用拓撲，但分別取樣 4 x 3 的圖集。
-function features(face: number) {
-  return reuse('features' + face, () => {
+type Expression = 'relaxed' | 'tense' | 'flinch'
+function features(face: number, mood: Expression) {
+  return reuse(`features:${face}:${mood}`, () => {
     const s = new Surface(),
       { xyz, tri, ring } = fit
+    const jaw = [0.07, -0.07, 0.04, -0.025, -0.05, 0.01, 0.055, -0.06, 0.045, -0.04, 0.02, -0.02][face]
     for (let i = 0; i < xyz.length; i += 3) {
       const x = xyz[i] / 10,
         y = xyz[i + 1] / 10,
         z = xyz[i + 2] / 10
-      const px = x - 2.3 * (1 - y / 155),
+      const px = (x - 2.3 * (1 - y / 155)) * (1 + jaw * (1 - THREE.MathUtils.smoothstep(y, 22, 94))),
         side = Math.min(1, Math.max(0, (Math.abs(px) - 64) / 12))
       const pz = THREE.MathUtils.lerp(z, 18 + (y > 98 ? (y - 98) * 0.55 : 0), side * 0.8)
+      // 同一組 UV，依表情移動眉頭、眼瞼與嘴角。每種表情只建立一次網格。
+      let py = y
+      if (mood !== 'relaxed') {
+        const a = Math.abs(px), flinch = mood === 'flinch'
+        const weight = (cx: number, cy: number, w: number, h: number) => Math.exp(-(((a - cx) / w) ** 2 + ((y - cy) / h) ** 2))
+        py -= (flinch ? 4 : 6) * weight(19, 124, 16, 10)
+        py -= (y - 105) * (flinch ? 0.92 : 0.27) * weight(32, 105, 19, 11)
+        py -= (flinch ? 6 : 4) * weight(25, 45, 12, 12)
+        if (flinch) py -= 4 * weight(0, 25, 25, 16)
+      }
       s.v(
         px * 0.001,
-        y * 0.001,
+        py * 0.001,
         pz * 0.001,
         1.06,
         ((face % 4) + (x + 89) / 178) / 4,
@@ -207,7 +219,13 @@ export function addHead(parent: THREE.Group, face: number, female: boolean, teac
   parent.add(head)
   head.position.set(0, 0.595, 0.019)
   head.scale.set(0.975 + 0.021 * (face % 4), 0.981 + 0.013 * (face % 3), 1)
-  part(head, features(face), 0xffffff)
+  const skin = part(head, features(face, 'relaxed'), 0xffffff)
+  let expression: Expression = 'relaxed'
+  const emote = (next: Expression) => {
+    if (next === expression) return
+    skin.geometry = features(face, next)
+    expression = next
+  }
   const style = female ? (runner ? 5 : teacher ? 3 : 3 + ((seed >>> 12) % 3)) : teacher ? 2 : (seed >>> 13) % 3
   const hair = face === 8 ? 0x494645 : face === 11 ? 0x353133 : [0x221e1e, 0x302420, 0x1d1c21, 0x382824][(seed >>> 11) % 4]
   part(head, haircut(style), hair)
@@ -262,5 +280,5 @@ export function addHead(parent: THREE.Group, face: number, female: boolean, teac
     concha.scale.set(0.6, 2.1, 0.83)
   }
   if ((teacher && face !== 9) || (!runner && (seed >>> 9) % 6 === 2)) glasses(head)
-  return head
+  return { head, emote }
 }

@@ -14,9 +14,9 @@ export function appearance(id: number, role: CampusRole, seed: number) {
   const female = (face >= 4 && face < 8) || face >= 10
   const top = teacher ? (female ? 4 : 3) : runner ? 5 : id < 2 ? id : (seed >>> 10) % 3
   const dyes = [
-    [0xffffff, 0xcde2fe, 0xffc3c5, 0xc6ebcd],
-    [0xfffdf9, 0x93bdd9, 0xf59c90, 0x87b5a5, 0xe2ab68, 0x9594cd, 0xc87878, 0x64889d],
-    [0xffffff, 0xf4edeb, 0xe5eff9],
+    [0xffffff, 0xbdd2ff, 0xffc3c5, 0xd5efce],
+    [0xfffdf9, 0xaecde6, 0xfad3bc, 0xbbd4c5, 0xe8c792, 0xd4c8ed, 0xf7dce4, 0xbac4d4],
+    [0xffffff, 0xabb4be, 0xe5eff9, 0xcab4a2],
     [0xe1eeff, 0xfbebe0, 0xf8fafc],
     [0xffebe5, 0xbedfff, 0xedd2da],
     [0xfe9079, 0x5ee1cd, 0xfdd85c, 0xbacfff],
@@ -79,7 +79,7 @@ function clothing(top: number) {
             cs = Math.cos(a)
           const grain = Math.sin(5 * a + 0.037 * y) * Math.sin(3 * a - 0.024 * y) * (y < 258 && y > 80 ? 3 : 1.1)
           const dy = grain * 1.5 - (y > 490 && y < 560 ? Math.abs(sn) * 6 : 0)
-          const u = front ? 0.5 + 0.47 * sn * Math.min(1, w / 156) : 0.12 + 0.079 * Math.cos(2 * a + 0.5)
+          const u = front ? 0.5 + 0.47 * sn * Math.min(1, w / 156) : 0.078 + 0.043 * Math.cos(2 * a + 0.5)
           const v = Math.max(0.015, Math.min(0.988, (566 - y) / (566 - hem)))
           const v2 = v + 0.037 * (1 - v) + Math.max(0, (y - 490) / 76) * 0.075 * Math.abs(sn)
           const k = s.v(

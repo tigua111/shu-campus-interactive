@@ -264,6 +264,25 @@ export const sfx = {
     src.connect(f).connect(g).connect(bus!)
     src.start(t, 0.2, 0.3)
   },
+  /** 出拳命中：短促低頻衝擊＋窄頻瞬態，不使用血腥或尖銳素材。 */
+  punchHit(power = 1): void {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const p = Math.min(1.2, Math.max(0.65, power))
+    tone(c, t, 'sine', 185, 52, 0.17, 0.66 * p)
+    burst(c, t, 0.045, 0.75 * p, 'bandpass', 1800, 1.05)
+    burst(c, t, 0.11, 0.42 * p, 'lowpass', 720, 0.8)
+    tone(c, t + 0.012, 'triangle', 390, 150, 0.1, 0.1 * p)
+  },
+  /** 揮空：較輕的乾燥氣流，和命中的低頻重擊保持區別。 */
+  punchMiss(): void {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    burst(c, t, 0.12, 0.22, 'bandpass', 1250, 1.4)
+    tone(c, t, 'triangle', 280, 120, 0.11, 0.055)
+  },
   /** 汽車防盜警報：方波「喔咿喔咿」＋喇叭短促嗶聲，回傳可停止的控制 */
   alarm(): Loop | null {
     const c = ac()

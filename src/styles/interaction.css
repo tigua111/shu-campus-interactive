@@ -26,10 +26,39 @@
 }
 .npc-hit:active, .npc-hit.swing, .npc-hit:hover, .npc-chair:hover { background: #a3122b; }
 .npc-hit.swing { transform: scale(.93); }
-#ui > .npc-impact { position: fixed; inset: 0; pointer-events: none; z-index: 18; box-shadow: inset 0 0 14vmin 1vmin #a3122ba8; }
+.npc-hit.charge {
+  border-color: #ffd166;
+  box-shadow: 0 0 0 3px #ffd16666, 0 4px 14px #281e2333;
+}
+.npc-hit.charge::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 3px solid transparent;
+  border-top-color: #ffd166;
+  border-right-color: #ffd166;
+  border-radius: inherit;
+  pointer-events: none;
+  transform: rotate(var(--npc-charge-angle, 0deg));
+}
+#ui > .npc-impact {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  box-shadow: inset 0 0 14vmin 1vmin #a3122ba8;
+}
+#ui > .npc-impact.hit-confirm {
+  box-shadow: inset 0 0 8vmin .45vmin #ffd1668a;
+}
 #ui > .npc-speech.upset { border: 2px solid #b92e36; color: #671126; }
 #ui:has(.npc-speech:not([hidden])) > .hint, #ui:has(.npc-chair:not([hidden])) > .hint { visibility: hidden; }
 body:is(.is-story, .is-cine) :is(.npc-hit, .npc-chair, .npc-impact), .visit-near .npc-chair { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .npc-hit.swing { transform: none; }
+  .npc-hit.charge::before { display: none; }
+  #ui > .npc-impact { display: none; }
+}
 @media (max-width: 760px) {
   .npc-hit.npc-touch { right: calc(132px + var(--safe-r)); bottom: calc(76px + var(--safe-b)); }
   .index-open .npc-hit.npc-touch { visibility: hidden; }

@@ -5,10 +5,10 @@ import { actionText } from '../src/campus/actionText'
 import { RailIndex, worldRails } from '../src/campus/railCollision'
 import type { Obstacle } from '../src/campus/geometry'
 
-function encounter() {
+function encounter(count = 1) {
   const sim = new CrowdSim([], 317)
   const [w] = sim.people
-  sim.people.length = 1
+  sim.people.length = count
   const { x, z } = w.pos
   const v: Witness = { x, z: z - 1.16, y: w.y, yaw: 0 }
   const go = (seconds: number, enabled = true) => {
@@ -44,6 +44,46 @@ describe('校園近身互動', () => {
     expect(w.text).toBe(actionText.calm)
     go(4)
     expect(w.distance).toBeGreaterThan(0)
+  })
+  it('貼住不動的行人持續直走時，可沿開放側繞過，不鑽入旁邊的牆', () => {
+    const { v } = encounter()
+    const obs: Obstacle[] = [], x = v.x + 0.3
+    worldRails.set(obs, new RailIndex([[x, v.y + 1, v.z - 1, x, v.y + 1, v.z + 5, 0.04]]))
+    const sim = new CrowdSim(obs, 317), w = sim.people[0]
+    sim.people.length = 1
+    let p = { x: v.x, z: v.z }
+    for (let i = 0; i < 60; i++) {
+      const next = sim.constrain(p, { x: p.x, z: p.z + 0.06 }, v.y, false)
+      expect(sim.pavement.rails!.contains(next, v.y)).toBe(false)
+      expect(next.x).toBeLessThanOrEqual(v.x + 1e-6)
+      expect(dist(p, next)).toBeLessThanOrEqual(0.061)
+      expect(dist(next, w.pos)).toBeGreaterThanOrEqual(0.739)
+      p = next
+    }
+    expect(p.z).toBeGreaterThan(w.pos.z + 0.4)
+  })
+  it('兩人並排時不擠穿窄縫，可以直接退回來', () => {
+    const { sim, w, v } = encounter(2)
+    w.pos.x -= 0.5
+    Object.assign(sim.people[1].pos, { x: v.x + 0.5, z: w.pos.z })
+    sim.people[1].y = w.y
+    let p = { x: v.x, z: v.z }
+    for (let i = 0; i < 32; i++) {
+      p = sim.constrain(p, { x: p.x, z: p.z + 0.06 }, v.y, false)
+      for (const other of sim.people) expect(dist(p, other.pos)).toBeGreaterThanOrEqual(0.739)
+    }
+    expect(p.z).toBeLessThan(w.pos.z)
+    expect(sim.constrain(p, v, v.y, false)).toBe(v)
+  })
+  it('相同出拳距離下蓄力命中會多退一步', () => {
+    const recoil = (charged: boolean) => {
+      const { sim, w, v, go } = encounter()
+      const start = { ...w.pos }
+      expect(sim.strike(v, charged)).toBe(w)
+      go(0.42)
+      return dist(w.pos, start)
+    }
+    expect(recoil(true)).toBeGreaterThan(recoil(false) + 0.1)
   })
   it('背面、遠距離、不同樓層不命中；高架層不擋地面', () => {
     const { sim, w, v } = encounter()

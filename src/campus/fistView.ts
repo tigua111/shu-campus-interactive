@@ -9,7 +9,7 @@ interface FistRig {
 
 const SKIN = 0xe0ad96
 const CAMPUS_SLEEVE = 0x8f2940
-const HIT_PROGRESS = 0.45
+const DEFAULT_HIT_PROGRESS = 0.45
 
 function clamp01(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
@@ -76,8 +76,16 @@ export class FistView {
     scene.add(this.root)
   }
 
-  update(camera: THREE.PerspectiveCamera, progress: number, left: boolean): void {
-    if (progress < 0) {
+  update(
+    camera: THREE.PerspectiveCamera,
+    progress: number,
+    left: boolean,
+    charge = 0,
+    hitProgress = DEFAULT_HIT_PROGRESS,
+    recoil = 0,
+  ): void {
+    const chargeAmount = clamp01(charge)
+    if (progress < 0 && chargeAmount <= 0) {
       this.root.visible = false
       this.leftArm.shoulder.visible = false
       this.rightArm.shoulder.visible = false
@@ -85,10 +93,14 @@ export class FistView {
     }
 
     const p = clamp01(progress)
-    const extension =
-      p <= HIT_PROGRESS
-        ? smoothstep(p / HIT_PROGRESS)
-        : 1 - smoothstep((p - HIT_PROGRESS) / (1 - HIT_PROGRESS))
+    const hit = Math.max(0.1, Math.min(0.9, hitProgress))
+    const rebound = clamp01(recoil)
+    // During a held press the fist stays tucked in and rises slightly. Once
+    // released, the normal forward punch takes over. Recoil pulls it back
+    // briefly at the hit frame without touching the camera transform.
+    const swing = p <= hit ? smoothstep(p / hit) : 1 - smoothstep((p - hit) / (1 - hit))
+    const ready = p < hit ? chargeAmount * (1 - swing) : 0
+    const visibleExtension = (swing + ready * 0.2) * (1 - rebound * 0.14)
     const side = left ? -1 : 1
     const active = left ? this.leftArm : this.rightArm
     const inactive = left ? this.rightArm : this.leftArm
@@ -98,9 +110,17 @@ export class FistView {
     const depth = Math.max(0.18, camera.near + 0.08)
     active.shoulder.visible = true
     inactive.shoulder.visible = false
-    active.shoulder.position.set(side * (0.36 - extension * 0.045), -0.54 + extension * 0.18, -depth - extension * 0.1)
-    active.shoulder.rotation.set(1.28 + extension * 0.68, 0, -side * (0.15 + extension * 0.28))
-    active.elbow.rotation.x = 0.18 * (1 - extension)
+    active.shoulder.position.set(
+      side * (0.36 - visibleExtension * 0.045),
+      -0.54 + visibleExtension * 0.27 + ready * 0.16,
+      -depth - visibleExtension * 0.1,
+    )
+    active.shoulder.rotation.set(
+      1.28 + visibleExtension * 0.68 - rebound * 0.08,
+      0,
+      -side * (0.15 + visibleExtension * 0.28) + side * rebound * 0.18,
+    )
+    active.elbow.rotation.x = 0.18 * (1 - visibleExtension)
 
     // camera.matrixWorld is the only source of the overlay transform. Updating the
     // matrix cache does not alter position, rotation, projection, or navigation state.

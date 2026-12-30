@@ -1,5 +1,6 @@
 import { arcadeSeat } from './campusSeats'
 import { actionText as line } from './actionText'
+import { CROWD_BODY_RADIUS, firstCircleHit, resolveCircleMotion } from './crowdCollision'
 import { GATE_UF, frameToWorld, TRACK, groundHeight, walkHeight, type Vec2 } from './data'
 import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
@@ -44,6 +45,7 @@ interface Chat {
   lines: readonly [string, string]
 }
 const BODY = 0.74, LEVEL = 0.92
+const PLAYER_RADIUS = BODY - CROWD_BODY_RADIUS
 interface Conflict {
   start: number
   away: number
@@ -60,6 +62,7 @@ export class Walker {
   noticed = false
   challengeAt = 0
   readonly pos: Vec2
+  readonly radius = CROWD_BODY_RADIUS
   readonly identity: CampusIdentity
   y: number
   yaw = 0
@@ -242,30 +245,31 @@ export class CrowdSim {
     first.chat = second.chat = null
     first.text = second.text = ''
   }
-  // 只縮短玩家已通過地形、劇情、樓梯與欄杆檢查的這一段位移。
+  // 只處理玩家通過地形、劇情、樓梯與欄杆檢查後的這一段位移。
   // 與動態圓柱做掃掠；起點若因傳送重疊，仍可往外離開。
   constrain(from: Vec2, to: Vec2, floor: number, react = true) {
-    const dx = to.x - from.x, dz = to.z - from.z, length2 = dx*dx + dz*dz
-    if (length2 < 1e-10) return to
-    const span = Math.sqrt(length2) + BODY
-    let first = 1, hit: Walker | undefined
-    for (const w of this.people) {
-      const x = from.x - w.pos.x, z = from.z - w.pos.z
-      if (Math.abs(x) > span || Math.abs(z) > span || Math.abs(w.y - floor) > LEVEL) continue
-      const dot = x*dx + z*dz
-      if (dot >= 0) continue
-      const det = dot*dot - length2*(x*x + z*z - BODY*BODY)
-      if (det <= 0) continue
-      const t = Math.max(0, (-dot - Math.sqrt(det)) / length2)
-      if (t < first) { first = t; hit = w }
-    }
+    const sameLevel = (w: Walker) => Math.abs(w.y - floor) <= LEVEL
+    const hit = firstCircleHit(from, to, this.people, PLAYER_RADIUS, sameLevel)
     if (!hit) return to
-    const p = { x: from.x + dx*first, z: from.z + dz*first }
-    if (react && !hit.conflict && this.time >= hit.bumpAt && this.pavement.reachable(p, hit.pos, floor))
-      this.provoke(hit, p, 'bump')
-    return p
+    const dx = to.x - from.x, dz = to.z - from.z
+    const p = { x: from.x + dx * hit.t, z: from.z + dz * hit.t }
+    if (react && !hit.body.conflict && this.time >= hit.body.bumpAt && this.pavement.reachable(p, hit.body.pos, floor))
+      this.provoke(hit.body, p, 'bump')
+    const clear = (q: Vec2) => this.pavement.canStep(q, floor) && this.pavement.reachable(from, q, floor)
+    // 第一次碰撞仍停在接觸點。貼住後若正面直走，切向分量接近零，沿較順的一側繞行。
+    // 側移不超過剩餘步幅，兩邊都要重新掃掠人群及檢查地形，避免被擠過欄杆。
+    const step = Math.hypot(dx, dz), along = -hit.nz * dx + hit.nx * dz
+    if (hit.t < 0.2 && step < 0.4 && Math.abs(along) < step * 0.6) {
+      const slide = step * (1 - hit.t) * 0.6 * (along < 0 ? -1 : 1)
+      for (const offset of [slide, -slide]) {
+        const q = { x: p.x - hit.nz * offset, z: p.z + hit.nx * offset }
+        if (!firstCircleHit(p, q, this.people, PLAYER_RADIUS, sameLevel) && clear(q)) return q
+      }
+    }
+    const resolved = resolveCircleMotion(from, to, this.people, PLAYER_RADIUS, sameLevel, 4)
+    return clear(resolved) ? resolved : p
   }
-  private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge') {
+  private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge', charged = false) {
     this.part(w)
     w.helloUntil = w.replyUntil = w.reactUntil = w.yieldUntil = 0
     w.freeAt = this.time + 8
@@ -273,7 +277,8 @@ export class CrowdSim {
     w.speed = 0
     const hit = reason === 'hit', challenge = reason === 'challenge'
     const counter = challenge || (hit && !w.seated && w.role !== 'teacher' && this.random() < 0.55)
-    w.conflict = { start: this.time, away: bearing(viewer, w.pos), push: challenge || w.seated ? 0 : hit ? 0.78 : 0.45,
+    const push = hit ? (charged ? 1.02 : 0.78) : 0.45
+    w.conflict = { start: this.time, away: bearing(viewer, w.pos), push: challenge || w.seated ? 0 : push,
       counter, swing: -1, struck: false, severe: hit || challenge }
     w.text = challenge ? line.warn : hit ? line.hurt[w.id % 3] : w.role === 'teacher' ? line.teacher : line.bump[w.id % 3]
     w.pose = w.seated ? 'sit' : challenge ? 'guard' : 'recoil'
@@ -287,7 +292,7 @@ export class CrowdSim {
       o.freeAt = this.time + 8
     }
   }
-  strike(v: Witness) {
+  strike(v: Witness, charged = false) {
     let best = Infinity, target: Walker | undefined
     for (const w of this.people) {
       const d = dist(v, w.pos)
@@ -298,7 +303,7 @@ export class CrowdSim {
       target = w
       best = score
     }
-    if (target) this.provoke(target, v, 'hit')
+    if (target) this.provoke(target, v, 'hit', charged)
     return target
   }
   private shift(w: Walker, heading: number, distance: number) {
@@ -577,22 +582,34 @@ export class CrowdSim {
       return
     }
     const step = w.speed * STEP
-    const next = { x: p.x, z: p.z }
-    const pass = (o: Vec2, limit: number) => {
-      const nd = (next.x - o.x) ** 2 + (next.z - o.z) ** 2
+    const pass = (candidate: Vec2, o: Vec2, limit: number) => {
+      const nd = (candidate.x - o.x) ** 2 + (candidate.z - o.z) ** 2
       return nd >= limit * limit || nd > (p.x - o.x) ** 2 + (p.z - o.z) ** 2
     }
+    let bestNext: Vec2 | undefined
+    let bestTheta = w.yaw
+    let bestMoved = 0
     for (const offset of [0, 0.38, -0.38, 0.8, -0.8, 1.29, -1.29, 1.7, -1.7]) {
       const theta = w.yaw + offset * (w.id % 2 ? 1 : -1)
-      next.x = p.x + Math.sin(theta) * step
-      next.z = p.z + Math.cos(theta) * step
-      if ((d < 1.25 && !pass(viewer, 0.75)) || close.some((o) => !pass(o.pos, 0.62))) continue
-      if (runner ? this.pavement.rails?.contains(next, trackY) : !this.pavement.canStep(next, w.y)) continue
-      w.yaw = turn(w.yaw, theta, STEP * 4.5)
-      w.distance += step
+      const desired = { x: p.x + Math.sin(theta) * step, z: p.z + Math.cos(theta) * step }
+      const candidate = resolveCircleMotion(p, desired, close, w.radius, (o) => Math.abs(o.y - w.y) <= LEVEL, 4)
+      const moved = Math.hypot(candidate.x - p.x, candidate.z - p.z)
+      if (moved <= bestMoved + 1e-5) continue
+      if (d < 1.25 && !pass(candidate, viewer, 0.75)) continue
+      const legal = runner
+        ? this.pavement.rails?.contains(candidate, trackY) ?? false
+        : this.pavement.canStep(candidate, w.y) && this.pavement.reachable(p, candidate, w.y)
+      if (!legal) continue
+      bestMoved = moved
+      bestNext = candidate
+      bestTheta = theta
+    }
+    if (bestNext) {
+      w.yaw = turn(w.yaw, bestTheta, STEP * 4.5)
+      w.distance += bestMoved
       w.stalled = 0
-      p.x = next.x
-      p.z = next.z
+      p.x = bestNext.x
+      p.z = bestNext.z
       w.y = runner ? trackY : walkHeight(p.x, p.z, w.y)
       w.pose = w.speed > 1.95 ? 'jog' : 'walk'
       return
