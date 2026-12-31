@@ -11,13 +11,26 @@ export function shopLocal(x: number, z: number) {
   return { u: (x - SHOP_X) * COS - (z - SHOP_Z) * SIN, v: (x - SHOP_X) * SIN + (z - SHOP_Z) * COS }
 }
 
+// SHOPS/p_shops2/3: the existing wooden bar at the back of the tea shop.
+export const TEA_BAR = { left: -4.4, right: -2.16, back: -.55, front: .26, top: 1.25 } as const
+export function atTeaBar(u: number, v: number, floor: number, yaw: number): boolean {
+  const depth = v - TEA_BAR.front
+  if (Math.abs(floor - SHOP_Y) > .35 || depth < 0 || depth > 1.65 || u < TEA_BAR.left || u > TEA_BAR.right) return false
+  const angle = yaw - Math.atan2(SIN, COS)
+  // Facing the service window, not passing sideways or looking into the adjacent shop.
+  const facing = Math.cos(angle)
+  if (facing < .45) return false
+  const aim = u - depth * Math.sin(angle) / facing
+  return aim >= TEA_BAR.left - .15 && aim <= TEA_BAR.right + .15
+}
+
 // Footprints taken from the lower, non-reflected triangles of p_shops2, i_food and i_food2.
 // A small body radius leaves the narrowest checkout aisle passable, unlike the outdoor camera radius.
 type Rect = readonly [number, number, number, number]
 const body = 0.235
 const fixtures: Rect[] = [
   // West shop walls, service fronts and freestanding piers.
-  [-14,-4.63,-1,2.75], [-4.65,-2.12,-1.1,0.06], [-2.16,3.9,-1.1,-0.68],
+  [-14,-4.63,-1,2.75], [-4.65,-2.12,-1.1,TEA_BAR.front], [-2.16,3.9,-1.1,-0.68],
   [-1.8,-1.18,2.38,2.75], [2.16,3.94,2.38,2.75], [6.1,7.11,2.4,2.75],
   [7.11,9.26,2.55,2.72], [9.26,22.6,2.4,2.78],
   // Glass and vertical slats, plant pot, bins. The open storefront entry is west of u=0.42.

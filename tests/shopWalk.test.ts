@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shopPoint, shopLocal, lowerShop } from '../src/campus/shopWalk'
+import { shopPoint, shopLocal, lowerShop, atTeaBar, SHOP_Y, SIN, COS } from '../src/campus/shopWalk'
 import { westStep } from '../src/campus/westWalk'
 import { walkHeight } from '../src/campus/data'
 import { resample, resolveMove, type Obstacle } from '../src/campus/geometry'
@@ -50,6 +50,20 @@ const burger: Local[] = [
 ]
 
 describe('商店街實際步行', () => {
+  it('十八茶屋由店門直走到原木吧檯，不在門口或路上售賣', () => {
+    const yaw = Math.atan2(SIN, COS)
+    const { h } = walk([[-3.1, 3.9], [-3.1, 2.75], [-3.1, 1.55], [-3.1, .52]])
+    for (const v of [5.38, 3.72, 2.75, 2.17]) expect(atTeaBar(-3.1, v, SHOP_Y, yaw)).toBe(false)
+    for (const v of [.52, 1.55]) expect(atTeaBar(-3.1, v, h, yaw)).toBe(true)
+    expect(atTeaBar(-3.1, 1.3, h, yaw + Math.PI)).toBe(false)
+    expect(atTeaBar(-3.1, 1.3, h, yaw + Math.PI / 2)).toBe(false)
+    expect(atTeaBar(-1.1, 1.25, h, yaw)).toBe(false)
+    expect(atTeaBar(-3.1, 1.3, 31.6, yaw)).toBe(false)
+    expect(atTeaBar(-3.1, -.9, h, yaw)).toBe(false)
+    const bar = shopPoint(-3.1, .39)
+    expect(lowerShop(bar.x, bar.z)).toBeNull()
+  })
+
   it('灌木移除後可沿紅磚路走過，保留的兩棵樹仍會阻擋人', () => {
     walk([[9.6, 6.7], [23.6, 6.7]])
     for (const tree of [[15.94, 5.74], [17.7, 5.85]] as const) {
