@@ -107,6 +107,11 @@ export function makeCrowdActor(
   role: CampusRole,
 ): {
   root: THREE.Group
+  hands: {
+    rig: THREE.Group; legs: ReturnType<typeof makeLeg>[]
+    right: THREE.Group; grip: ReturnType<typeof armTarget>; upper: THREE.Group; head: THREE.Group
+    book: THREE.Group; cameraProp: THREE.Group; clipboard: THREE.Group | null; drink: THREE.Group | null
+  }
   animate: (
     pose: CampusPose,
     time: number,
@@ -573,5 +578,5 @@ export function makeCrowdActor(
     }
   }
 
-  return { root, animate }
+  return { root, animate, hands: { rig, legs: [leftLeg, rightLeg], right: rightArm.hand, grip: gripR, upper, head, book, cameraProp, clipboard, drink } }
 }

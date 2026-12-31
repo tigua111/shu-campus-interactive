@@ -13,6 +13,8 @@ import { makeFixtures } from './storeFixtures'
 import { makeStoreClerk } from './storeClerk'
 import { TILL, atTill, inside, crossedExit, ClerkRoute, dist, selectStock, type Spot } from './storeRoute'
 import { ChaseClock, formatRun } from './chaseRank'
+import { ShopperSim } from './shopperSim'
+import { ShopperScene } from './shopperScene'
 import { sfx, unlockAudio, voiceBus } from './sfx'
 
 const rotation=Math.atan2(SIN,COS)
@@ -55,6 +57,8 @@ export class CampusStore {
     const n=this.goods.slots.length
     if(i<n)this.goods.setVisible(i,visible);else this.fixtures.setVisible(i-n,visible)
   })
+  readonly shoppers = new ShopperSim(this.slots,this.cart)
+  private visitors?: ShopperScene
   private hud=document.createElement('section')
   private money=document.createElement('div')
   private subtotal=document.createElement('strong')
@@ -85,7 +89,7 @@ export class CampusStore {
   private clockLabel=document.createElement('span')
   readonly buttons=document.createElement('div')
   private active=false
-  constructor(scene:THREE.Scene,private e:Explorer,crowd:CampusCrowd,ui:HTMLElement,private blocked:()=>boolean,private voiceEnabled:()=>boolean) {
+  constructor(scene:THREE.Scene,private e:Explorer,private crowd:CampusCrowd,private ui:HTMLElement,private blocked:()=>boolean,private voiceEnabled:()=>boolean) {
     this.root.position.set(SHOP_X,SHOP_Y,SHOP_Z);this.root.rotation.y=rotation
     this.root.name='seven:store';this.root.add(this.goods.root,this.fixtures.root);this.root.visible=false
     scene.add(this.root);this.clerk.root.visible=false;crowd.setClerk(this.clerk.root)
@@ -114,16 +118,17 @@ export class CampusStore {
     document.addEventListener('visibilitychange',()=>{if(document.hidden)this.stopVoice()})
   }
   private stopVoice(){this.serial++;this.activeVoice?.stop();this.activeVoice=undefined}
-  private say(which:keyof typeof lines) {
+  private say(which:keyof typeof lines, ambient=false) {
     this.stopVoice()
     const [url,text,length]=lines[which]
-    this.saying=this.time+length;setText(this.message,`${labels.clerk}　${text}`)
+    const until=this.time+length
+    if(!ambient){this.saying=until;setText(this.message,`${labels.clerk}　${text}`)}
     const bus=voiceBus(), serial=this.serial
     if(!bus||!this.voiceEnabled()||document.hidden)return
     let request=this.sounds.get(url)
     if(!request){request=fetch(url).then(r=>r.arrayBuffer()).then(data=>bus.context.decodeAudioData(data));this.sounds.set(url,request)}
     request.then(buffer=>{
-      if(this.serial!==serial||!this.voiceEnabled()||this.time>=this.saying)return
+      if(this.serial!==serial||!this.voiceEnabled()||this.time>=until)return
       const source=bus.context.createBufferSource();source.buffer=buffer;source.connect(bus);source.start()
       this.activeVoice=source;source.onended=()=>{if(this.activeVoice===source)this.activeVoice=undefined}
     }).catch(()=>this.sounds.delete(url))
@@ -160,7 +165,7 @@ export class CampusStore {
   }
   private renderHud(p:Spot){
     const {cart,e,route}=this,phase=route.phase, n=cart.pending.length, total=cart.total
-    this.fixtures.total(total)
+    this.fixtures.total(total,this.shoppers.registerTotal)
     const inStore=inside(p),fighting=phase==='chase'||phase==='punch'||phase==='down'
     const shopping=inStore||fighting||this.saying>this.time||this.receiptUntil>this.time
     if(!shopping&&!this.active)return
@@ -244,6 +249,7 @@ export class CampusStore {
   update(dt:number,walking:boolean,paused:boolean){
     const {route,cart}=this
     if(!walking){
+      this.visitors?.hide()
       if(this.previous||this.active||this.locked)this.clear()
       const cam=this.e.camera.position
       this.clerk.root.visible=false
@@ -258,6 +264,7 @@ export class CampusStore {
     const near=Math.abs(p.y-SHOP_Y)<3&&Math.abs(p.u-16)<30&&Math.abs(p.v+4)<28
     this.root.visible=near
     if(before&&(dist(p,before)>3||Math.abs(p.y-before.y)>1.35))this.clear()
+    if(!near)this.visitors?.hide()
     if(!near&&route.phase==='till'){
       if(this.previous)this.clear()
       this.clerk.root.visible=false;return
@@ -271,6 +278,10 @@ export class CampusStore {
     }
     this.previous=p
     this.pursue(dt,p)
+    if(near){
+      this.visitors??=new ShopperScene(this.shoppers,this.ui,root=>this.crowd.addActor(root),event=>this.say(event,true))
+      this.visitors.update(dt,p,this.e.camera,route.phase!=='till'||this.time<this.saying||this.time<this.receiptUntil)
+    }
     this.renderHud(p)
   }
 }

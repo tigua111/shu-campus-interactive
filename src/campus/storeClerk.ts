@@ -143,7 +143,7 @@ function addUniform(upper: THREE.Group, head: THREE.Group) {
  * is required, because it supplies the shared `wardrobeMaterials()` resolver exactly as it does
  * for the existing campus crowd.
  */
-export function makeStoreClerk(): {
+export function makeStoreClerk(id = 76): {
   root: THREE.Group
   animate: (
     pose: CampusPose,
@@ -158,7 +158,7 @@ export function makeStoreClerk(): {
   // Teacher supplies adult trousers, long sleeves and no backpack or drink.  The clipboard is
   // hidden below; the visible uniform then reads as a tidy cashier rather than a student.
   // Teacher appearance(76) resolves to face 8, an adult male face in the existing atlas.
-  const actor = makeCrowdActor(76, 'teacher')
+  const actor = makeCrowdActor(id, 'teacher')
   const root = actor.root
   root.name = 'store-clerk-seven-seven'
 

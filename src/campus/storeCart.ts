@@ -25,8 +25,13 @@ export class StoreCart {
   cash = 500
   readonly pending: number[] = []
   readonly owned: number[] = []
-  readonly absent = new Set<number>()
-  constructor(readonly slots: readonly { sku: number }[], private show: (id: number, visible: boolean) => void) {}
+  constructor(readonly slots: readonly { sku: number }[], private show: (id: number, visible: boolean) => void,
+    readonly absent = new Set<number>()) {}
+  // Baskets share only the actual stock, never the wallet, receipt or carried items.
+  newCustomer() { return new StoreCart(this.slots, this.show, this.absent) }
+  restock(id: number) {
+    if (this.absent.delete(id)) this.show(id, true)
+  }
   product(id: number) { return GOODS[this.slots[id].sku] }
   get total() { return this.pending.reduce((amount, id) => amount + this.product(id).price, 0) }
   get held() {

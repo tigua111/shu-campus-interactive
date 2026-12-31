@@ -141,6 +141,7 @@ export class TeaShop {
     addActor: (root: THREE.Group) => void,
     private readonly blocked: () => boolean,
     private readonly voiceEnabled: () => boolean,
+    private readonly ordering: () => boolean = () => false,
   ) {
     this.props.name = 'tea-shop/props'
     const anchor = shopPoint(TEA_SHOP_ANCHOR.u, TEA_SHOP_ANCHOR.v)
@@ -402,11 +403,11 @@ export class TeaShop {
     }
 
     if (this.clerk.root.visible) {
-      const close = nearMenu
+      const serving = !nearMenu && this.ordering()
       const pose = this.sayingUntil > this.time
         ? (this.time < this.waveUntil ? 'wave' : 'talk')
-        : close ? 'listen' : 'idle'
-      const gaze = THREE.MathUtils.clamp(Math.atan2(local.u - TEA_SHOP_ANCHOR.u, local.v - CLERK_V), -0.42, 0.42)
+        : serving ? 'talk' : nearMenu ? 'listen' : 'idle'
+      const gaze = serving ? -.3 : THREE.MathUtils.clamp(Math.atan2(local.u - TEA_SHOP_ANCHOR.u, local.v - CLERK_V), -0.42, 0.42)
       this.clerk.animate(pose, this.time, 0, 0, gaze, paused ? 0 : dt)
     }
     this.menu.classList.toggle('is-greeting', this.sayingUntil > this.time)

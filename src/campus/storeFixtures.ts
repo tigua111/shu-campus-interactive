@@ -120,12 +120,11 @@ export function makeFixtures() {
   }
   // Seven-segment LED customer display on both tills, driven by the actual subtotal.
   const led=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial({color:0xbaffd4}),42)
-  led.frustumCulled=false;root.add(led);let last=-1
-  function total(amount:number) {
-    if(last===amount)return
-    last=amount;led.count=0
-    const digits=String(amount).padStart(3,' ')
-    for (const v of [-1.67,.62]) for (let i=0;i<3;i++) {
+  led.frustumCulled=false;root.add(led);let last=-1, lastCustomer=-1
+  function total(amount:number,customer=0) {
+    if(last===amount && lastCustomer===customer)return
+    last=amount;lastCustomer=customer;led.count=0
+    for (const [v,digits] of [[-1.67,String(customer).padStart(3,' ')],[.62,String(amount).padStart(3,' ')]] as const) for (let i=0;i<3;i++) {
       if(digits[i]===' ')continue
       const mask=[63,6,91,79,102,109,125,7,127,111][+digits[i]]
       ;[[0,2],[1,1],[1,-1],[0,-2],[-1,-1],[-1,1],[0,0]].forEach(([x,y],k)=>{

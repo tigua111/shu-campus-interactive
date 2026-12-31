@@ -398,7 +398,8 @@ async function boot(): Promise<void> {
   crowd.punchBike = () => bike.punch()
   const carry = store && new Carry(world.scene, explorer, uiRoot, store, crowd, bike, campusBlocked)
   const tea = store && new TeaShop(world.scene, explorer, uiRoot, store.cart, addActor,
-    () => campusBlocked() || store.cart.pending.length > 0 || !!carry?.view.busy, () => settings.voice)
+    () => campusBlocked() || store.cart.pending.length > 0 || !!carry?.view.busy, () => settings.voice,
+    () => store.shoppers.teaOrder)
   if (pipeline.enabled) {
     void installDaylight(renderer, world.scene).then(() => {
       if (world.scene.environment) {

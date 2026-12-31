@@ -1,4 +1,8 @@
-body.in-seven :is(.hint,.caption,.where,#labels),body.in-seven #ui > .npc-speech {visibility:hidden!important}
+body.in-seven :is(.hint,.caption,.where,#labels),body.in-seven #ui > .npc-speech:not(.shopper-line) {visibility:hidden!important}
+#ui > .npc-speech.shopper-line {padding:5px 10px;border-radius:10px;font-size:clamp(11px,1.45vw,14px);opacity:.91;white-space:nowrap;max-width:90vw}
+#ui > .npc-speech.shopper-line b {color:#116259}
+#ui > .npc-speech.shopper-line.upset b {color:#a3122b}
+#ui:has(.tea-shop-menu:not([hidden])) > .shopper-line {display:none}
 @media (min-width: 960px) and (min-height: 541px){
   body.in-seven:not(.has-touch) #ui > .index{visibility:hidden;pointer-events:none}
 }

@@ -47,7 +47,8 @@ const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
  * this chain on the way back avoids pathfinding through glass or across the floor overhead. */
 export class ClerkRoute {
   phase:ChasePhase='till'
-  pos={...TILL}
+  pos:Spot
+  constructor(private readonly home = TILL) { this.pos = { ...home } }
   yaw=-Math.PI/2
   timer=0
   distance=0
@@ -56,10 +57,10 @@ export class ClerkRoute {
   private next=0
   trigger(p:Spot) {
     if(this.phase!=='till')return
-    this.phase='chase';this.timer=0;this.next=1;this.trail=[...exitRoute,{...p}]
+    this.phase='chase';this.timer=0;this.next=1;this.trail=[this.home,...exitRoute.slice(1),{...p}]
   }
   reset() {
-    this.pos={...TILL};this.phase='till';this.speed=0;this.timer=0;this.trail=[];this.yaw=-Math.PI/2
+    this.pos={...this.home};this.phase='till';this.speed=0;this.timer=0;this.trail=[];this.yaw=-Math.PI/2
   }
   private turn(angle:number,dt:number) { this.yaw+=wrap(angle-this.yaw)*Math.min(1,dt*16) }
   private step(dt:number,reverse:boolean) {
