@@ -174,12 +174,17 @@ async function boot(): Promise<void> {
     reloadWithoutLangParam()
   }
   const shopStart = !!world.scene.userData.survey?.west && new URLSearchParams(location.search).get('shop') === '1'
+  const stageStart = !shopStart && new URLSearchParams(location.search).get('stage') === '1'
   const u = new Ui(uiRoot, {
     lang: switchLang,
     start: mode => {
       explorer.teleport(START.pos, START.look)
       setMode(mode)
       if (shopStart && mode === 'walk') startInShop(explorer)
+      else if (stageStart && mode === 'walk') {
+        explorer.teleport({x:87.3, z:-3.65}, {x:87.3, z:.55})
+        explorer.pitch = -.16
+      }
       else if (mode === 'walk') u.setHint(coarse ? t('左下拖曳移動・右側拖曳環顧・按「跳」跳躍') : t('點擊畫面鎖定滑鼠環顧，WASD 前進、空白鍵跳躍；沿紅磚步道與白色箭頭走'))
     },
     mode: setMode,
@@ -206,6 +211,7 @@ async function boot(): Promise<void> {
     },
   })
   if (shopStart) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('進入便利商店','进入便利商店','Enter SEVEN SEVEN','コンビニに入る')
+  if (stageStart) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('從八風舞台開始','从八风舞台开始','Start at Bafeng Stage','八風ステージから開始')
   ui = u
   u.setMode('walk')
   const pipeline = new FilmGrade(renderer, world.scene, explorer.camera, coarse, reduced, world.sun)

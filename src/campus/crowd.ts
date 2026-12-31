@@ -14,6 +14,9 @@ import { frameLocal, GATE_UF } from './data'
 import { pathAt } from './geometry'
 import { makeCrowdActor, PLAYER_EYE_HEIGHT, type CampusRole } from './crowdActor'
 import { CrowdSim, STEP, type Walker, type Witness } from './crowdSim'
+import { makePatrolOfficer } from './patrolOfficer'
+import { OFFICER_ID } from './campusDisputes'
+import { disputeText } from './disputeLines'
 import { bearing, deltaAngle, dist } from './crowdNav'
 import { campusText } from './crowdLines'
 import type { CampusWorld } from './world'
@@ -44,7 +47,7 @@ class CrowdRenderer {
   readonly group = new THREE.Group()
   readonly extras: THREE.Group[] = []
   private readonly shapes = new Map<THREE.BufferGeometry, THREE.InstancedMesh>()
-  private readonly actors = new Map<number, ReturnType<typeof makeCrowdActor>>()
+  private readonly actors = new Map<number, Pick<ReturnType<typeof makeCrowdActor>, 'root' | 'animate'>>()
   private readonly material = wardrobeMaterials()
   private readonly shadow: THREE.InstancedMesh
   private readonly matrix = new THREE.Matrix4()
@@ -109,7 +112,7 @@ class CrowdRenderer {
     for (const w of people) {
       let actor = this.actors.get(w.id)
       if (!actor) {
-        actor = makeCrowdActor(w.id, w.role)
+        actor = w.id === OFFICER_ID ? makePatrolOfficer() : makeCrowdActor(w.id, w.role)
         this.actors.set(w.id, actor)
         for (let i = 0; i < 5; i++) actor.animate(w.pose, time, w.speed, w.distance, w.gaze, 0.1, w.gestureProgress)
       }
@@ -516,8 +519,8 @@ export class CampusCrowd {
     const x = (0.5 + 0.5 * p.x) * innerWidth,
       y = (0.5 - 0.5 * p.y) * innerHeight
     this.bubble.hidden = false
-    this.bubble.classList.toggle('upset', !!w.conflict)
-    const name = roleName(w.role)
+    this.bubble.classList.toggle('upset', !!w.conflict || this.sim.disputes.canMediate(w))
+    const name = w.id === OFFICER_ID ? disputeText.officer : roleName(w.role)
     if (this.speaker.textContent !== name) this.speaker.textContent = name
     if (this.line.textContent !== w.text) this.line.textContent = w.text
     // 對話太近時仍留在可讀範圍，手機不讓氣泡超出畫面。
@@ -599,19 +602,22 @@ export class CampusCrowd {
       people.push(w)
       if (d > 13 || Math.abs(v.y - w.y) > 2.8) continue
       const score = d + 3 * a
+      const involved = this.sim.disputes.involved(w)
+      const canHelp = involved && this.sim.disputes.canMediate(w)
+      const focusScore = score - (canHelp ? 3 : 0)
       if (
-        this.available &&
+        this.available && (!involved || canHelp) &&
         d < 3.5 && Math.abs(v.y - w.y) < 0.92 &&
         a < Math.min(0.68, halfAngle * 0.94) &&
         Math.abs(camera.position.y - w.y - PLAYER_EYE_HEIGHT) < 1.4 &&
-        score < best &&
+        focusScore < best &&
         this.sim.pavement.reachable(v, w.pos, v.y)
       ) {
         this.focus = w
-        best = score
+        best = focusScore
       }
       if (w.text && a < halfAngle + 0.025) {
-        const priority = score - (w.conflict ? 48 : w.replyUntil > this.sim.time ? 40 : w === this.talking ? 6 : 0)
+        const priority = score - (w.conflict ? 48 : w.replyUntil > this.sim.time ? 40 : involved ? 24 : w === this.talking ? 6 : 0)
         if (priority < sayScore && this.sim.pavement.sight(v, w.pos)) {
           saying = w
           sayScore = priority
@@ -621,7 +627,7 @@ export class CampusCrowd {
     people.sort((a, b) => dist(a.pos, v) - dist(b.pos, v))
     if (people.length > this.maxPeople) people.length = this.maxPeople
     this.graphics.draw(people, this.sim.time + this.remainder, dt, this.remainder / STEP)
-    const label = this.focus?.conflict ? actionText.sorry : campusText('greet')
+    const label = this.focus?.conflict ? actionText.sorry : this.focus && this.sim.disputes.canMediate(this.focus) ? disputeText.mediate : campusText('greet')
     if (this.prompt.lastChild!.textContent !== label) this.prompt.lastChild!.textContent = label
     this.prompt.hidden = !this.focus || this.progress >= 0 || this.focus.replyUntil > this.sim.time || this.focus.reactUntil > this.sim.time
     if (this.seat && !this.prompt.hidden) {

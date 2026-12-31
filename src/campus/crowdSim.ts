@@ -6,6 +6,7 @@ import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
 import { campusChat, campusItemHit, campusReply, campusText, type CampusIdentity } from './crowdLines'
 import { campusMoment, type CampusMomentScript } from './campusMoments'
+import { CampusDisputes, OFFICER_ID } from './campusDisputes'
 import { bearing, deltaAngle, dist, nearestStop, Pavement, route, stops, trackPath, zone, type Stop } from './crowdNav'
 
 // 每列是一群人的日常目的地，不是要依序播放的一段動畫。起始地、腳程、停留與交談各自不同。
@@ -84,6 +85,7 @@ export class Walker {
   distance = 0
   targetIndex = 0
   path: Vec2[] = []
+  circuit?: Vec2[]
   stopIndex = 0
   rest = 0
   restPose: CampusPose = 'idle'
@@ -130,6 +132,7 @@ export class Walker {
 export const STEP = 1 / 15
 export class CrowdSim {
   readonly people: Walker[] = []
+  readonly disputes: CampusDisputes
   readonly pavement: Pavement
   time = 0
   chats = 0
@@ -222,6 +225,17 @@ export class CrowdSim {
         w.restPose = 'stretch'
       }
     }
+    // 在舞台前等人、排練的同學沿鋪面來回，留出南側單車通道。
+    for (const [x, z, other, yaw] of [[86.3,0,80.6,1.45], [88.25,0,93.4,-1.5], [90.55,.65,83.6,-1.9]]) {
+      const w = this.add('student', ['stage'], {x,z}, 1.23)
+      w.circuit = [{x,z}, {x:other,z}]
+      w.yaw = yaw
+      w.rest = 10
+      w.restPose = x > 90 ? 'idle' : 'phone'
+      w.snapshot()
+    }
+    this.disputes = new CampusDisputes(this.people, this.pavement,
+      new Walker(OFFICER_ID, 'teacher', [], 1.72, stops.stage), () => this.random())
   }
   private add(role: CampusRole, plan: Stop[], p: Vec2, speed: number) {
     const w = new Walker(this.people.length, role, plan, speed, p)
@@ -237,6 +251,12 @@ export class CrowdSim {
     w.snapshot()
   }
   private depart(w: Walker) {
+    if (w.circuit) {
+      w.stopIndex = (w.stopIndex + 1) % w.circuit.length
+      w.path = [w.circuit[w.stopIndex]]
+      w.targetIndex = 0
+      return
+    }
     const old = w.plan[w.stopIndex]
     // 偶爾先去另一個目的地，兩人同行時保留共同的下一站。
     const skip = !w.mate && w.plan.length > 3 && this.random() < 0.2 ? 2 : 1
@@ -274,7 +294,7 @@ export class CrowdSim {
     }
   }
   private canMoment(w: Walker) {
-    return !w.moment && !w.conflict && !w.chat && !w.seated && !w.mate && w.role !== 'runner' &&
+    return !w.circuit && !this.disputes.involved(w) && !w.moment && !w.conflict && !w.chat && !w.seated && !w.mate && w.role !== 'runner' &&
       w.plan.length > 0 && w.freeAt <= this.time && w.reactUntil <= this.time &&
       w.replyUntil <= this.time && w.helloUntil <= this.time
   }
@@ -429,6 +449,11 @@ export class CrowdSim {
     return clear(resolved) ? resolved : p
   }
   private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge', charged = false) {
+    if (this.disputes.involved(w)) {
+      if (reason === 'bump' && w === this.disputes.officer) return
+      this.disputes.interrupt(w, reason === 'hit', viewer)
+      if (w === this.disputes.officer) return
+    }
     this.part(w)
     this.cancelMoment(w)
     w.helloUntil = w.replyUntil = w.reactUntil = w.yieldUntil = 0
@@ -449,6 +474,7 @@ export class CrowdSim {
     if (!hit) return
     for (const o of this.people) {
       if (o === w || o.conflict || o.chat || o.replyUntil > this.time || o.seated || Math.abs(o.y-w.y) > LEVEL) continue
+      if (this.disputes.involved(o)) continue
       if (dist(o.pos, w.pos) > 4.6 || !this.pavement.sight(o.pos, w.pos)) continue
       o.text = line.stop
       o.helloUntil = this.time + 1.6
@@ -472,7 +498,7 @@ export class CrowdSim {
   hitByItem(w: Walker, viewer: Witness): void {
     if (!this.people.includes(w)) return
     this.provoke(w, viewer, 'hit', true)
-    w.text = campusItemHit(w.id)
+    if (w !== this.disputes.officer) w.text = campusItemHit(w.id)
   }
   private shift(w: Walker, heading: number, distance: number) {
     const p = { x: w.pos.x + Math.sin(heading)*distance, z: w.pos.z + Math.cos(heading)*distance }
@@ -531,6 +557,7 @@ export class CrowdSim {
     return true
   }
   greet(w: Walker, viewer: Witness) {
+    if (this.disputes.involved(w)) return this.disputes.mediate(w, viewer)
     if (w.conflict) {
       if (Math.abs(viewer.y - w.y) > LEVEL) return false
       if (dist(viewer, w.pos) > 3.65 || !this.pavement.reachable(viewer, w.pos, viewer.y)) return false
@@ -557,6 +584,8 @@ export class CrowdSim {
     this.alarmAt = this.time
     for (const w of this.people)
       if (!w.seated && dist(w.pos, source) < 13 && this.pavement.sight(w.pos, source)) {
+        if (w === this.disputes.officer) continue
+        this.disputes.interrupt(w, false, source)
         this.part(w)
         w.conflict = null
         w.reactUntil = this.time + 2.8
@@ -568,6 +597,7 @@ export class CrowdSim {
   }
   private canChat(w: Walker) {
     return (
+      !this.disputes.involved(w) && (!w.circuit || this.time > 10) &&
       !w.conflict &&
       !w.chat &&
       !w.seated &&
@@ -600,6 +630,7 @@ export class CrowdSim {
   }
   tick(viewer: Witness, enabled = true) {
     this.time += STEP
+    this.disputes.tick(this.time, viewer, enabled)
     this.updateMoments()
     if (++this.tickCount % 6 === 0) {
       this.encounter()
@@ -607,6 +638,10 @@ export class CrowdSim {
     }
     for (const w of this.people) {
       w.snapshot()
+      if (this.disputes.involved(w)) {
+        this.disputes.play(w, viewer, STEP, (goal, pace) => this.move(w, viewer, dist(w.pos, viewer), goal, pace))
+        continue
+      }
       const d = dist(w.pos, viewer),
         angle = bearing(w.pos, viewer),
         toViewer = deltaAngle(angle - w.yaw)
@@ -689,11 +724,11 @@ export class CrowdSim {
       this.move(w, viewer, sameLevel ? d : Infinity)
     }
   }
-  private move(w: Walker, viewer: Witness, d: number) {
+  private move(w: Walker, viewer: Witness, d: number, goal?: Vec2, overridePace?: number) {
     const p = w.pos,
       runner = w.role === 'runner'
-    let q = w.path[w.targetIndex]
-    if (dist(p, q) < (runner ? 0.56 : 0.39)) {
+    let q = goal ?? w.path[w.targetIndex]
+    if (!goal && dist(p, q) < (runner ? 0.56 : 0.39)) {
       w.targetIndex++
       if (w.targetIndex === w.path.length) {
         w.trips++
@@ -704,7 +739,7 @@ export class CrowdSim {
             w.restPose = 'stretch'
           }
         } else {
-          this.pause(w, w.plan[w.stopIndex])
+          this.pause(w, w.circuit ? 'stage' : w.plan[w.stopIndex])
           w.speed = 0
           w.pose = w.restPose
           return
@@ -716,7 +751,7 @@ export class CrowdSim {
       fx = Math.sin(heading),
       fz = Math.cos(heading)
     let steer = 0,
-      pace = w.moment?.script.pace ?? w.pace
+      pace = overridePace ?? w.moment?.script.pace ?? w.pace
     if (w.mate) {
       const gap = dist(p, w.mate.pos)
       if (gap > 1.5 && gap < 9) pace *= dist(q, w.mate.pos) > dist(p, q) ? 0.78 : 1.13
@@ -733,7 +768,7 @@ export class CrowdSim {
       const amount = (1 - Math.abs(side) / width) * (1 - clamp(forward / 2.2, 0, 1))
       steer += (side < -0.08 ? 1 : -1) * amount * 2.25
       if (forward > 0.1) pace *= 1 - 0.53 * amount
-      if (player && forward < 1.05 && amount > 0.47 && this.time > w.freeAt && this.time > this.helloAt) {
+      if (!goal && player && forward < 1.05 && amount > 0.47 && this.time > w.freeAt && this.time > this.helloAt) {
         w.text = campusText('sorry')
         w.freeAt = this.time + 9
         this.helloAt = this.time + 6
@@ -773,6 +808,7 @@ export class CrowdSim {
       const moved = Math.hypot(candidate.x - p.x, candidate.z - p.z)
       if (moved <= bestMoved + 1e-5) continue
       if (d < 1.25 && !pass(candidate, viewer, 0.75)) continue
+      if ((w.circuit || goal) && candidate.x > 84 && candidate.x < 93 && candidate.z > 1.15 && candidate.z < 3.5 && candidate.z > p.z) continue
       const legal = runner
         ? this.pavement.rails?.contains(candidate, trackY) ?? false
         : this.pavement.canStep(candidate, w.y) && this.pavement.reachable(p, candidate, w.y)
