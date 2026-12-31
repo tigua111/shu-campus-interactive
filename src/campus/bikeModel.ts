@@ -158,14 +158,12 @@ export function makeBikeModel(): BikeModel {
     object.receiveShadow = true
   })
 
-  let wheelSpin = 0
-  const pose = (mode: BikePose, time: number, dt: number, progress = 0, side = 1): void => {
-    const frameDt = Math.min(0.1, Math.max(0, dt))
+  const pose = (mode: BikePose, metres: number, _dt: number, progress = 0, side = 1): void => {
     if (mode === 'ride') {
-      wheelSpin += frameDt * 5.8
+      const wheelSpin = metres / (.425 * root.scale.x)
       rear.rotation.x = wheelSpin
       front.rotation.x = wheelSpin
-      crank.rotation.x = time * 5.2
+      crank.rotation.x = wheelSpin / 2.45
       for (const leg of legs) leg(crank.rotation.x)
       rider.rotation.set(0,0,0); rider.position.set(0,.02,-.18)
       bike.rotation.z=0; bike.position.y=0

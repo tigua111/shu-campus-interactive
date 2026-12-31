@@ -18,6 +18,24 @@ describe('校園隨機事件', () => {
     }
   })
 
+  it('先走完會合路線的 NPC 會等另一位抵達，不會讀取路線以外的座標', () => {
+    const sim = new CrowdSim([], 317)
+    for (let i = 0; i < 20 / STEP && !sim.moments; i++) sim.tick(viewer, false)
+    const first = sim.people.find((w) => w.moment?.phase === 'approach')!
+    const state = first.moment!
+    const other = first === state.first ? state.second : state.first
+    first.targetIndex = first.path.length
+    Object.assign(first.pos, stops[state.script.meet])
+    Object.assign(other.pos, stops[state.script.from])
+    other.targetIndex = 0
+    sim.tick(viewer, false)
+    expect(first.speed).toBe(0)
+    expect(first.pose).toBe('idle')
+    other.targetIndex = other.path.length
+    sim.tick(viewer, false)
+    expect(state.phase).toBe('talk')
+  })
+
   it('模擬會排程事件，投擲命中會讓路人後退、生氣並說趣味短句', () => {
     const sim = new CrowdSim([], 317)
     for (let i = 0; i < Math.ceil(17 / STEP); i++) sim.tick(viewer, false)

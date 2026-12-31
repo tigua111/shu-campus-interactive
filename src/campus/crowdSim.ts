@@ -388,7 +388,8 @@ export class CrowdSim {
       w.text = speaking ? state.script.lines[first ? 0 : 1] : ''
       return
     }
-    if (state.phase === 'leave' && w.targetIndex >= w.path.length) {
+    // A partner may still be en route during either walking phase.
+    if (w.targetIndex >= w.path.length) {
       w.speed = 0
       w.pose = 'idle'
       w.text = ''
