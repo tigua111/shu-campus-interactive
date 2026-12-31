@@ -92,7 +92,7 @@ export class CampusDisputes {
   }
   private start(viewer: Witness) {
     this.next = this.now + .85
-    const pool = this.people.filter(w => !w.conflict && !w.mate && !w.chat && !w.moment && !w.seated && w.role !== 'runner' &&
+    const pool = this.people.filter(w => !w.rail && !w.conflict && !w.mate && !w.chat && !w.moment && !w.seated && w.role !== 'runner' &&
       Math.max(w.freeAt, w.reactUntil, w.replyUntil, w.helloUntil) <= this.now &&
       Math.abs(viewer.y - w.y) < 1.15 && dist(viewer, w.pos) < 13 && this.pavement.sight(viewer, w.pos))
     let pair: [Walker, Walker] | undefined, best = Infinity

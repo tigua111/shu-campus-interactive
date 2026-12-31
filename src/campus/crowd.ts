@@ -17,6 +17,8 @@ import { makeCrowdActor, PLAYER_EYE_HEIGHT, type CampusRole } from './crowdActor
 import { CrowdSim, STEP, type Walker, type Witness } from './crowdSim'
 import { makeDirector, makeBlackSuit } from './directorCrew'
 import { DIRECTOR_ID, SUIT_COUNT } from './campusDisputes'
+import { RailEffects } from './railEffects'
+import { cutLabel } from './backGateBreak'
 import { disputeText } from './disputeLines'
 import { bearing, deltaAngle, dist } from './crowdNav'
 import { campusText } from './crowdLines'
@@ -31,6 +33,7 @@ const SHADOW_EPSILON = 0.006
 const SPEECH_GAP = 0.075
 // 步行面不含視覺鋪面。對應校門框、隧道與步道實際的 lift；坐姿和跑道已單獨定位。
 function pavementLift(w: Walker) {
+  if (w.rail) return .05 // addPlazaPaving 的廣場鋪磚
   if (w.seated || w.role === 'runner' || inWest(w.pos.x,w.pos.z)) return 0
   if (w.pos.x < -174) {
     const { x, z } = frameLocal(GATE_UF, w.pos.x, w.pos.z)
@@ -57,6 +60,12 @@ class CrowdRenderer {
   // 依骨架零件而非 instance 索引追蹤：行人依距離重新排序時也不會產生跨人殘影。
   private previous = new WeakMap<THREE.Mesh, { matrix: THREE.Matrix4; frame: number }>()
   private drawId = 0
+  private railFX?: RailEffects
+  private embers = new Map<number, THREE.Object3D>()
+  snip(w: Walker, time: number, yaw: number) {
+    const tip = this.embers.get(w.id)
+    if (tip) this.railFX?.cut(tip, time, w.y + pavementLift(w), yaw)
+  }
   constructor(private readonly limit: number) {
     this.group.name = 'campus-pedestrians'
     const circle = new THREE.CircleGeometry(0.29, 12)
@@ -106,7 +115,8 @@ class CrowdRenderer {
     this.speechPoint.set(actor.root.position.x, this.bounds.max.y + SPEECH_GAP, actor.root.position.z)
     return this.speechPoint
   }
-  draw(people: Walker[], time: number, dt: number, f: number) {
+  draw(people: Walker[], time: number, dt: number, f: number, viewer?: Witness) {
+    this.railFX?.begin(time)
     this.drawId++
     for (const m of this.shapes.values()) m.count = 0
     this.shadow.count = 0
@@ -114,7 +124,7 @@ class CrowdRenderer {
       let actor = this.actors.get(w.id)
       if (!actor) {
         const index = w.id - DIRECTOR_ID - 1
-        actor = w.id === DIRECTOR_ID ? makeDirector() : index >= 0 && index < SUIT_COUNT ? makeBlackSuit(index) : makeCrowdActor(w.id, w.role)
+        actor = w.id === DIRECTOR_ID ? makeDirector() : index >= 0 && index < SUIT_COUNT ? makeBlackSuit(index) : makeCrowdActor(w.id, w.role, w.rail?.variation)
         this.actors.set(w.id, actor)
         for (let i = 0; i < 5; i++) actor.animate(w.pose, time, w.speed, w.distance, w.gaze, 0.1, w.gestureProgress)
       }
@@ -128,6 +138,15 @@ class CrowdRenderer {
       actor.animate(w.pose, time, w.speed, lerp(w.prevDistance, w.distance, f), w.gaze, dt, w.gestureProgress)
       actor.root.updateMatrixWorld(true)
       actor.root.traverseVisible(this.collect)
+      if (w.pose === 'smoke' && viewer && dist(viewer, w.pos) < 17) {
+        let tip = this.embers.get(w.id)
+        if (!tip) {
+          tip = actor.root.getObjectByName('rail-ember')!
+          this.embers.set(w.id, tip)
+        }
+        this.railFX ??= new RailEffects(this.group)
+        this.railFX.trail(w.id, tip, time)
+      }
       this.matrix.makeTranslation(x, groundY + SHADOW_EPSILON, z)
       this.shadow.setMatrixAt(this.shadow.count++, this.matrix)
     }
@@ -145,6 +164,7 @@ class CrowdRenderer {
       m.geometry.getAttribute('previousPose').needsUpdate = true
       if (m.instanceColor) m.instanceColor.needsUpdate = true
     }
+    this.railFX?.finish()
     this.shadow.instanceMatrix.needsUpdate = true
   }
 }
@@ -519,7 +539,12 @@ export class CampusCrowd {
       !this.focus
     )
       return false
-    if (!this.sim.greet(this.focus, this.viewer)) return false
+    if (this.focus.pose === 'smoke') {
+      if (this.prompt.hidden || this.explorer.airborne || this.usingItem?.() || !this.sim.cutCigarette(this.focus, this.viewer)) return false
+      this.graphics.snip(this.focus, this.sim.time + this.remainder, this.explorer.yaw)
+      unlockAudio()
+      sfx.snip()
+    } else if (!this.sim.greet(this.focus, this.viewer)) return false
     this.talking = this.focus
     this.prompt.hidden = true
     return true
@@ -633,14 +658,16 @@ export class CampusCrowd {
       const score = d + 3 * a
       const involved = this.sim.disputes.involved(w)
       const canHelp = involved && this.sim.disputes.canMediate(w)
-      const focusScore = score - (canHelp ? 3 : 0)
+      const smoking = w.pose === 'smoke'
+      const focusScore = score - (canHelp ? 3 : smoking ? 1.25 : 0)
       if (
         this.available && (!involved || canHelp) &&
         d < 3.5 && Math.abs(v.y - w.y) < 0.92 &&
         a < Math.min(0.68, halfAngle * 0.94) &&
         Math.abs(camera.position.y - w.y - PLAYER_EYE_HEIGHT) < 1.4 &&
         focusScore < best &&
-        this.sim.pavement.reachable(v, w.pos, v.y)
+        !(w.rail && w.conflict?.counter) &&
+        (smoking ? !this.explorer.airborne && !this.usingItem?.() && this.sim.canCut(w, v) : this.sim.pavement.reachable(v, w.pos, v.y))
       ) {
         this.focus = w
         best = focusScore
@@ -655,8 +682,8 @@ export class CampusCrowd {
     }
     people.sort((a, b) => dist(a.pos, v) - dist(b.pos, v))
     if (people.length > this.maxPeople) people.length = this.maxPeople
-    this.graphics.draw(people, this.sim.time + this.remainder, dt, this.remainder / STEP)
-    const label = this.focus?.conflict ? actionText.sorry : this.focus && this.sim.disputes.canMediate(this.focus) ? disputeText.mediate : campusText('greet')
+    this.graphics.draw(people, this.sim.time + this.remainder, dt, this.remainder / STEP, v)
+    const label = this.focus?.pose === 'smoke' ? cutLabel : this.focus?.conflict ? actionText.sorry : this.focus && this.sim.disputes.canMediate(this.focus) ? disputeText.mediate : campusText('greet')
     if (this.prompt.lastChild!.textContent !== label) this.prompt.lastChild!.textContent = label
     this.prompt.hidden = !this.focus || this.progress >= 0 || this.focus.replyUntil > this.sim.time || this.focus.reactUntil > this.sim.time
     if (this.seat && !this.prompt.hidden) {

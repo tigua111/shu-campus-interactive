@@ -21,12 +21,16 @@ export type CampusPose =
   | 'angry'
   | 'punch'
   | 'guard'
+  | 'smoke'
 
 function box(w: number, h: number, d: number) {
   return reuse(`box:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d))
 }
 function cylinder(t: number, b: number, h: number, n: number) {
   return reuse(`cyl:${t}:${b}:${h}:${n}`, () => new THREE.CylinderGeometry(t, b, h, n))
+}
+function sphere(radius: number, width: number, height: number) {
+  return reuse(`sphere:${radius}:${width}:${height}`, () => new THREE.SphereGeometry(radius, width, height))
 }
 
 /** 手搖杯保持直立，手掌由握點反解；各杯型零件共用幾何。 */
@@ -105,6 +109,7 @@ function armTarget(arm: ReturnType<typeof makeArm>, side: number) {
 export function makeCrowdActor(
   id: number,
   role: CampusRole,
+  variation = 0,
 ): {
   root: THREE.Group
   hands: {
@@ -122,7 +127,7 @@ export function makeCrowdActor(
     progress?: number,
   ) => void
 } {
-  const seed = (Math.imul((id + 53) ^ 0x39ac, 0x9e3779b1) ^ (id * 5701)) >>> 0
+  const seed = (Math.imul((id + 53) ^ 0x39ac, 0x9e3779b1) ^ (id * 5701)) + Math.imul(variation, 0x9e3779b1) >>> 0
   const phaseOffset = (seed % 6283) / 1000
   const outfit = appearance(id, role, seed)
   const hipHeight = 0.88
@@ -212,6 +217,38 @@ export function makeCrowdActor(
   upper.add(cameraProp)
   cameraProp.visible = role === 'filmer'
 
+  // 香菸只在第一次進入 smoke 時建立；零件幾何和顏色材質都由共用 cache 重用。
+  let smokeProp: THREE.Group | null = null
+  const ensureSmokeProp = () => {
+    if (smokeProp) return smokeProp
+    smokeProp = new THREE.Group()
+    smokeProp.name = 'rail-cigarette-hold'
+    upper.add(smokeProp)
+
+    const paper = addMesh(smokeProp, cylinder(0.006, 0.006, 0.07, 8), 0xf8f8f2)
+    paper.name = 'rail-cigarette'
+    paper.rotation.x = Math.PI / 2
+    paper.position.z = 0.035
+
+    const filter = addMesh(smokeProp, cylinder(0.0063, 0.0063, 0.022, 8), 0x8b5a3c)
+    filter.name = 'rail-filter'
+    filter.rotation.x = Math.PI / 2
+    filter.position.z = -0.011
+
+    const ember = addMesh(smokeProp, sphere(0.008, 8, 6), 0xf05a2a)
+    ember.name = 'rail-ember'
+    ember.position.z = 0.078
+    smokeProp.visible = false
+    return smokeProp
+  }
+  const setSmokeVisible = (visible: boolean) => {
+    if (!smokeProp || smokeProp.visible === visible) return
+    smokeProp.visible = visible
+    smokeProp.traverse((object) => {
+      object.visible = visible
+    })
+  }
+
   root.scale.set(outfit.width, outfit.height, (outfit.width + outfit.height) * 0.5)
   root.updateMatrixWorld(true)
   const bounds = new THREE.Box3().setFromObject(root),
@@ -242,6 +279,7 @@ export function makeCrowdActor(
   let cameraZ = 0.12
   let cameraRotX = 0.45
   let sip = 0
+  let smokeLift = 0
 
   const animate = (
     pose: CampusPose,
@@ -293,6 +331,7 @@ export function makeCrowdActor(
     let cameraYTarget = 0.245
     let cameraZTarget = 0.215
     let cameraRotTarget = 0.45
+    let smokeLiftTarget = 0
     const gestureArms = pose === 'angry' || pose === 'punch' || pose === 'guard'
     emote(pose === 'recoil' ? 'flinch' : gestureArms ? 'tense' : 'relaxed')
 
@@ -456,6 +495,32 @@ export function makeCrowdActor(
         headXTarget = 0.02
         headYTarget = gaze
         break
+      case 'smoke': {
+        // 背對欄杆、臉朝本地 +Z；負 X 讓頭肩向後靠，單側膝蓋只微屈。
+        const bentSide = id % 2 ? 1 : -1
+        upperXTarget = -0.19
+        upperDepthTarget = -0.056
+        headXTarget = .135
+        headYTarget = gaze
+        if (bentSide < 0) kneeLTarget = 0.3
+        else kneeRTarget = 0.3
+        shoulderLTarget = 0.08
+        elbowLTarget = 0.04
+        shoulderRTarget = -0.35
+        elbowRTarget = -0.15
+
+        // 從低位拿著到嘴側短暫停留，再自然放下；不建立或表現煙霧。
+        const cycle = 6.4
+        const beat = ((time + phaseOffset * 0.7) % cycle + cycle) % cycle
+        ensureSmokeProp().userData.breath = beat - 3.84
+        smokeLiftTarget =
+          beat < 1.55
+            ? smoothstep(beat / 1.55)
+            : beat < 3.15
+              ? 1
+              : 1 - smoothstep((beat - 3.15) / (cycle - 3.15))
+        break
+      }
       case 'idle':
         break
     }
@@ -470,6 +535,8 @@ export function makeCrowdActor(
       drink.position.set(-0.17 + 0.163 * sip, 0.255 + 0.203 * sip + idleBreath * 0.007, 0.27 - 0.1 * sip)
     }
     rigY = mix(rigY, rigYTarget, jointBlend)
+    smokeLift = mix(smokeLift, smokeLiftTarget, propBlend)
+    if (pose === 'smoke') headYTarget *= 1 - smokeLift
     upper.rotation.x = mix(upper.rotation.x, upperXTarget, jointBlend)
     upper.rotation.z = mix(upper.rotation.z, upperZTarget, jointBlend)
     upper.position.z = mix(upper.position.z, upperDepthTarget, jointBlend)
@@ -481,6 +548,7 @@ export function makeCrowdActor(
     // 腳跟相對踝點低 5.5 cm（在根節點計入）；屈膝時下沉骨盆，讓支撐腳保持接地。
     const reachL = 0.44 * (Math.cos(leftLeg.hip.rotation.x) + Math.cos(leftLeg.hip.rotation.x + leftLeg.knee.rotation.x))
     const reachR = 0.44 * (Math.cos(rightLeg.hip.rotation.x) + Math.cos(rightLeg.hip.rotation.x + rightLeg.knee.rotation.x))
+    rig.position.z = mix(rig.position.z, pose === 'smoke' ? -.132 : 0, jointBlend)
     rig.position.y = rigY + (pose === 'walk' || pose === 'jog' ? Math.max(-0.095, Math.max(reachL, reachR) - hipHeight) : 0)
     const aiming = pose === 'read' || pose === 'sit' || pose === 'film'
     if (gestureArms) {
@@ -567,8 +635,18 @@ export function makeCrowdActor(
     } else if (pose === 'guard') {
       gripL(-0.18, 0.53, 0.23, jointBlend)
       gripR(0.18, 0.53, 0.23, jointBlend)
+    } else if (pose === 'smoke') {
+      // 濾嘴與握點使用同一套上身座標，避免前臂旋轉把菸頭帶離嘴角。
+      const prop = ensureSmokeProp()
+      const x = mix(.25, .025, smokeLift), y = mix(.237, .621, smokeLift), z = mix(.23, .133, smokeLift)
+      prop.position.set(x, y, z)
+      prop.rotation.set(.23, .78 - .3 * smokeLift, 0, 'YXZ')
+      gripR(x + .052, y - .058, z + .012, 1)
     }
     if (clipboard) clipboard.visible = pose !== 'read' && pose !== 'sit' && pose !== 'film' && pose !== 'recoil' && !gestureArms
+    if (pose === 'smoke') {
+      setSmokeVisible(true)
+    } else setSmokeVisible(false)
     if (pose === 'walk' || pose === 'jog' || pose === 'stretch' || pose === 'recoil' || gestureArms) {
       // 重用包圍盒，只測雙腿，避免每人每幀重算上衣、五官與手持物。
       rig.updateWorldMatrix(true, false)

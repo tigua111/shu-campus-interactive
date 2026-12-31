@@ -1,3 +1,4 @@
+import { RAIL_SPOTS, cutLines, type RailSpot } from './backGateBreak'
 import { arcadeSeat } from './campusSeats'
 import { actionText as line } from './actionText'
 import { CROWD_BODY_RADIUS, firstCircleHit, resolveCircleMotion } from './crowdCollision'
@@ -72,6 +73,8 @@ interface Conflict {
   event: boolean
 }
 export class Walker {
+  rail?: RailSpot
+  smokeAfter = 0
   conflict: Conflict | null = null
   gestureProgress = 0
   bumpAt = 0
@@ -171,6 +174,7 @@ export class CrowdSim {
       w.yaw = bearing(w.pos, w.mate!.pos)
       w.snapshot()
     }
+    const reserved = (p: Vec2) => RAIL_SPOTS.some(spot => Math.abs(spot.x - p.x) < 1.25 && dist(spot, p) < 1.25)
     for (const [n, stopsList, role = 'student'] of groups) {
       for (let j = 0; j < n; j++) {
         const start = j % stopsList.length
@@ -194,7 +198,7 @@ export class CrowdSim {
             dir = bearing(p, q)
           const side = (this.random() - 0.5) * 2.5
           const v = { x: p.x + (q.x - p.x) * f + Math.cos(dir) * side, z: p.z + (q.z - p.z) * f - Math.sin(dir) * side }
-          if (!this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.52)) continue
+          if (reserved(v) || !this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.52)) continue
           Object.assign(w.pos, v)
           w.targetIndex = k
           w.yaw = dir
@@ -209,7 +213,7 @@ export class CrowdSim {
             for (let i = 0; i < 8 && !placed; i++) {
               const a = i * Math.PI / 4
               const v = { x: origin.x + Math.sin(a) * radius, z: origin.z + Math.cos(a) * radius }
-              if (!this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.52)) continue
+              if (reserved(v) || !this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.52)) continue
               Object.assign(w.pos, v)
               w.yaw = bearing(w.pos, w.path[0] ?? origin)
               placed = true
@@ -257,6 +261,14 @@ export class CrowdSim {
       w.yaw = yaw
       w.rest = 10
       w.restPose = x > 90 ? 'idle' : 'phone'
+      w.snapshot()
+    }
+    // 排在既有學生之後，避免更動原本的角色外觀、聲線和同行關係。
+    for (const spot of RAIL_SPOTS) {
+      const w = this.add('student', [], { x: spot.x, z: spot.z }, 1.28)
+      w.rail = spot
+      w.pose = 'smoke'
+      w.yaw = spot.yaw
       w.snapshot()
     }
     this.disputes = new CampusDisputes(this.people, this.pavement,
@@ -492,6 +504,12 @@ export class CrowdSim {
     return clear(resolved) ? resolved : p
   }
   private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge', charged = false) {
+    // 貼近欄杆仍然有實體阻擋；碰到人不會代替按鍵剪菸，也不會把提示換成道歉。
+    if (reason === 'bump' && w.pose === 'smoke') {
+      w.bumpAt = this.time + 4
+      w.text = line.bump[1]
+      return
+    }
     const crew = this.disputes.isCrew(w)
     if (this.disputes.involved(w)) {
       if (reason === 'bump' && crew) {
@@ -624,7 +642,20 @@ export class CrowdSim {
     if (f >= 1) { c.counter = false; w.text = line.stop }
     return true
   }
+  canCut(w: Walker, v: Witness) {
+    if (!w.rail || w.pose !== 'smoke' || w.conflict || this.time < w.smokeAfter || this.time < w.reactUntil ||
+        Math.abs(v.y - w.y) > .55 || dist(v, w.pos) > 2.05 || Math.abs(deltaAngle(bearing(v, w.pos) - v.yaw)) > .59) return false
+    return this.pavement.reachable(v, w.pos, v.y) && this.pavement.sight(v, w.pos)
+  }
+  cutCigarette(w: Walker, v: Witness) {
+    if (!this.people.includes(w) || !this.canCut(w, v)) return false
+    this.provoke(w, v, 'challenge')
+    w.smokeAfter = this.time + 14
+    w.text = cutLines[w.id % cutLines.length]
+    return true
+  }
   greet(w: Walker, viewer: Witness) {
+    if (w.rail && (w.pose === 'smoke' || w.conflict?.counter)) return false
     if (this.disputes.involved(w)) return this.disputes.mediate(w, viewer)
     if (w.conflict) {
       if (Math.abs(viewer.y - w.y) > LEVEL) return false
@@ -660,12 +691,12 @@ export class CrowdSim {
         w.replyUntil = w.helloUntil = 0
         w.freeAt = this.time + 9
         w.rest = 0
-        if (w.targetIndex >= w.path.length) this.depart(w)
+        if (!w.rail && w.targetIndex >= w.path.length) this.depart(w)
       }
   }
   private canChat(w: Walker) {
     return (
-      !this.disputes.involved(w) && (!w.circuit || this.time > 10) &&
+      !w.rail && !this.disputes.involved(w) && (!w.circuit || this.time > 10) &&
       !w.conflict &&
       !w.chat &&
       !w.seated &&
@@ -735,7 +766,7 @@ export class CrowdSim {
       const sameLevel = Math.abs(viewer.y - w.y) <= LEVEL
       if (d > 7 || !sameLevel) w.noticed = false
       // 只有重新離開再靠近才是新相遇，停在眼前不會按幀反覆抽籤。
-      if (enabled && sameLevel && !w.noticed && !w.conflict && !w.seated && w.role === 'student' &&
+      if (!w.rail && enabled && sameLevel && !w.noticed && !w.conflict && !w.seated && w.role === 'student' &&
           d < 3.3 && Math.abs(toViewer) < 0.96 && this.pavement.reachable(w.pos, viewer, w.y)) {
         w.noticed = true
         if (this.time >= this.nextChallenge && this.time >= w.challengeAt && this.canChat(w)) {
@@ -756,6 +787,18 @@ export class CrowdSim {
       }
       if (w.moment) {
         this.playMoment(w, viewer)
+        continue
+      }
+      if (w.rail) {
+        if (w.bumpAt - this.time < 2.8 || w.pose !== 'smoke') w.text = ''
+        if (dist(w.pos, w.rail) > .075) {
+          this.move(w, viewer, sameLevel ? d : Infinity, w.rail)
+        } else {
+          w.speed = 0
+          w.yaw = turn(w.yaw, w.rail.yaw, STEP * 4)
+          w.pose = this.time >= Math.max(w.smokeAfter, w.reactUntil) &&
+            Math.abs(deltaAngle(w.yaw - w.rail.yaw)) < .12 ? 'smoke' : 'idle'
+        }
         continue
       }
       w.text = ''

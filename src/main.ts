@@ -3,6 +3,7 @@ import './styles/main.css'
 import { CampusAccess } from './ui/campusAccess'
 import * as THREE from 'three'
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { railStart } from './campus/backGateBreak'
 import { START, walkHeight } from './campus/data'
 import { LANDMARKS, type Landmark } from './campus/landmarks'
 import { Explorer, type Mode } from './campus/explorer'
@@ -175,12 +176,17 @@ async function boot(): Promise<void> {
   }
   const shopStart = !!world.scene.userData.survey?.west && new URLSearchParams(location.search).get('shop') === '1'
   const stageStart = !shopStart && new URLSearchParams(location.search).get('stage') === '1'
+  const railEntry = !shopStart && !stageStart && new URLSearchParams(location.search).get('smoke') === '1'
   const u = new Ui(uiRoot, {
     lang: switchLang,
     start: mode => {
       explorer.teleport(START.pos, START.look)
       setMode(mode)
       if (shopStart && mode === 'walk') startInShop(explorer)
+      else if (railEntry && mode === 'walk') {
+        explorer.teleport(railStart.pos, railStart.look)
+        explorer.pitch = -.18
+      }
       else if (stageStart && mode === 'walk') {
         explorer.teleport({x:87.3, z:-3.65}, {x:87.3, z:.55})
         explorer.pitch = -.16
@@ -211,6 +217,7 @@ async function boot(): Promise<void> {
     },
   })
   if (shopStart) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('進入便利商店','进入便利商店','Enter SEVEN SEVEN','コンビニに入る')
+  if (railEntry) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('從後門開始','从后门开始','Start at Back Gate','裏門から開始')
   if (stageStart) uiRoot.querySelector('[data-start="walk"]')!.textContent = local('從八風舞台開始','从八风舞台开始','Start at Bafeng Stage','八風ステージから開始')
   ui = u
   u.setMode('walk')

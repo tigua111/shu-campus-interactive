@@ -120,6 +120,14 @@ export interface Loop {
 }
 
 export const sfx = {
+  snip(): void {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    burst(c, t, .08, .31, 'highpass', 3600)
+    burst(c, t + .085, .055, .52, 'bandpass', 4400, 1.4)
+    tone(c, t + .085, 'sine', 2380, 1970, .065, .09)
+  },
   /** 槍聲：爆裂噪音＋低頻衝擊＋殘響 */
   gunshot(): void {
     const c = ac()
