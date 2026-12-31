@@ -246,7 +246,7 @@ export class CampusStore {
     const pose=phase==='punch'?'punch':phase==='down'?(t<.28?'punch':'angry'):route.speed?'jog':this.saying>this.time?'talk':dist(route.pos,p)<3?'listen':'idle'
     actor.animate(pose,this.time,Math.min(4.4,route.speed),route.distance*.55,0,dt,phase==='punch'?t*.48/.43:phase==='down'?Math.min(1,.48+t*.52/.28):0)
   }
-  update(dt:number,walking:boolean,paused:boolean){
+  update(dt:number,walking:boolean,paused:boolean,backgroundOnly=false){
     const {route,cart}=this
     if(!walking){
       this.visitors?.hide()
@@ -256,8 +256,14 @@ export class CampusStore {
       this.root.visible=Math.abs(cam.y-SHOP_Y)<10&&Math.abs(cam.x-SHOP_X)<48&&Math.abs(cam.z-SHOP_Z)<48
       return
     }
-    if(paused||this.blocked()){
+    if(paused||backgroundOnly||this.blocked()){
       if(!this.hud.hidden){this.hud.hidden=true;document.body.classList.remove('in-seven');this.stopVoice()}
+      if(backgroundOnly&&!paused){
+        // 校門問答時只更新顧客及其店員，不啟動玩家結帳、追逐或額外載入店面。
+        const p=this.locate()
+        if(this.visitors&&this.root.visible)this.visitors.update(dt,p,this.e.camera,true)
+        else this.shoppers.update(dt,p)
+      }
       return
     }
     const p=this.locate(),before=this.previous

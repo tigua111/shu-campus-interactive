@@ -559,11 +559,12 @@
 .pa-photo-place { font-size:13px; }
 .pa-root button:not(.pa-photo-card) { font-size:14px; min-height:36px; }
 .pa-confirmation { position:absolute; inset:auto 0 0; flex-wrap:wrap; font-size:14px; }
-@media(orientation:landscape) and (max-height:560px) {
-  .pa-viewer { display:grid; grid-template-columns:minmax(0,1fr) 172px; grid-template-rows:auto 1fr auto; }
-  .pa-viewer-bar { grid-column:span 2; }
-  .pa-viewer-media { grid-row:span 2; }
-  .pa-viewer-info { justify-content:center; }
+@container (max-width:270px) {
+  .pa-viewer-bar,.pa-viewer-nav { gap:4px; padding:4px; }
+  .pa-root button:not(.pa-photo-card) { font-size:12px; padding-inline:6px; }
+  .pa-viewer-media { padding:3px 6px; }
+  .pa-viewer-info { padding:3px 5px; }
+  .pa-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
   .pa-viewer-nav { padding:4px; }
   .pa-nav-button { padding:4px; }
   .pa-viewer-date { white-space:normal; }

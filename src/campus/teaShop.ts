@@ -363,7 +363,7 @@ export class TeaShop {
     this.refreshSelection()
   }
 
-  update(dt: number, active: boolean, paused: boolean): void {
+  update(dt: number, active: boolean, paused: boolean, backgroundOnly = false): void {
     this.props.visible = Math.hypot(this.e.camera.position.x-this.props.position.x,this.e.camera.position.z-this.props.position.z)<28
     if (!active) {
       this.clerk.root.visible = false
@@ -376,7 +376,7 @@ export class TeaShop {
     const d = Math.hypot(local.u - TEA_SHOP_ANCHOR.u, local.v - TEA_SHOP_ANCHOR.v)
     const sameFloor = Math.abs(floor - SHOP_Y) < 1.2
     const actorNear = sameFloor && d < ACTOR_DISTANCE
-    const can = !paused && this.e.mode === 'walk' && !this.blocked()
+    const can = !paused && !backgroundOnly && this.e.mode === 'walk' && !this.blocked()
     const nearMenu = can && atTeaBar(local.u, local.v, floor, this.e.yaw) && !this.e.airborne && !this.e.seated && !this.e.locked
 
     this.clerk.root.visible = actorNear
@@ -386,11 +386,12 @@ export class TeaShop {
       this.clerk.root.rotation.y = SHOP_ROTATION
     }
 
-    if (paused || this.blocked()) {
+    if (paused || (!backgroundOnly && this.blocked())) {
       this.hideMenu()
       this.stopVoice()
       return
     }
+    if (backgroundOnly) this.stopVoice()
     this.time += Math.max(0, Math.min(0.1, dt))
     if (!nearMenu) {
       this.hideMenu()

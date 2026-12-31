@@ -165,6 +165,15 @@ export class Story {
     return this.gate !== 'idle' || this.ui.dialogOpen || this.ui.deathOpen
   }
 
+  /** 警衛問答只鎖玩家；其他劇情與結算仍暫停校園模擬。 */
+  get gateConversation(): boolean {
+    return !this.ui.deathOpen && (this.gate === 'intro' || this.gate === 'choose' || this.gate === 'reply')
+  }
+
+  get pausesNpcs(): boolean {
+    return this.blocking && !this.gateConversation
+  }
+
   // ─── 場景標籤 ──────────────────────────────────────
   private buildTags(): void {
     const mk = (text: string, cls: string, parent: THREE.Object3D | undefined, y = 0) => {
@@ -316,7 +325,7 @@ export class Story {
     this.armed = false
     this.gateTalks++
     this.explorer.locked = true
-    if (document.pointerLockElement) document.exitPointerLock()
+    this.explorer.releaseControls()
     this.lookTarget = this.guardHead(new THREE.Vector3())
     if (!(await this.wait(0.45, id))) return
     await this.ui.say(GUARD_NAME, GATE_LINES.intro)

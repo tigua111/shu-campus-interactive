@@ -1,4 +1,11 @@
-import { GATE_OPEN_HALF, GATE_UF, frameToWorld, groundHeight } from './data'
+import { GATE_OPEN_HALF, GATE_UF, frameToWorld, groundHeight, type Vec2 } from './data'
+
+export function obscuresGuard(viewer: Vec2, guard: Vec2, walker: Vec2): boolean {
+  const dx = guard.x - viewer.x, dz = guard.z - viewer.z
+  const x = walker.x - viewer.x, z = walker.z - viewer.z
+  const t = (x * dx + z * dz) / Math.max(0.01, dx * dx + dz * dz)
+  return t >= 0 && t <= 1 && Math.hypot(x - dx * t, z - dz * t) <= 0.6
+}
 
 // 與 gateFront.ts 的警衛窗同側（負 U）。讓位後肩膀仍留在門洞內，且不橫越玩家動線。
 export function guardPoint(progress: number) {

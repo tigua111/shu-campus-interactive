@@ -2562,6 +2562,24 @@ body.is-story .touch {
   body.index-open .sact { right: calc(254px + var(--safe-r)); }
 }
 
+/* 橫向問答讓出警衛臉部與通道，三個選項仍可直接點選。 */
+@media (orientation: landscape) and (min-width: 520px) and (max-height: 620px) {
+  .sd:has(.sd-choice) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 7px 10px;
+    bottom: calc(8px + var(--safe-b));
+    width: min(700px, 100% - 24px - var(--safe-l) - var(--safe-r));
+    padding: 9px 11px;
+  }
+  .sd:has(.sd-choice) .sd-name { margin: 0; }
+  .sd:has(.sd-choice) .sd-text { font-size: 15px; line-height: 1.35; min-height: 0; }
+  .sd-choices { grid-column: 1 / -1; grid-template-columns: 1fr 1.12fr 1.65fr; margin: 0; gap: 6px; }
+  .sd-choice { min-height: 44px; padding: 6px 8px; gap: 6px; font-size: 14px; line-height: 1.35; }
+  .sd-choice b { width: 22px; height: 22px; font-size: 12px; }
+}
+
 /* 校園日常：僅顯示目前附近的一段對話，不覆蓋校門盤查。 */
 #ui > .npc-speech {
   position: fixed;

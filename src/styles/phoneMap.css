@@ -648,8 +648,17 @@
   .pm-selection-badge { display:none; }
   .pm-go { width:auto; flex:none; padding:0 10px; }
 }
-@container (max-height: 230px) {
-  .pm-layout { display:block; }
-  .pm-side { height:100%; }
-  .pm-map-panel { display:none; }
+@container (max-width: 270px) {
+  .pm-shell { padding:3px 6px; grid-template-columns:minmax(0,1fr); }
+  .pm-toolbar-label { display:none; }
+  .pm-toolbar { justify-content:center; }
+  .pm-locate { padding-inline:6px; font-size:12px; }
+  .pm-selection-top { gap:2px; }
+  .pm-item-name,.pm-selection-name { font-size:12px; }
+}
+@container (max-height: 345px) {
+  .pm-shell { gap:3px; grid-template-rows:32px 36px minmax(0,1fr); overflow:auto; }
+  .pm-layout { gap:4px; grid-template-rows:minmax(68px,1fr) minmax(86px,1fr); }
+  .pm-side { padding:2px; }
+  .pm-selection-distance { display:none; }
 }

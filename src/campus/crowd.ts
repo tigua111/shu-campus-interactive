@@ -12,6 +12,7 @@ import { inWest } from './westWalk'
 import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
 import { frameLocal, GATE_UF } from './data'
+import { obscuresGuard } from './gateWalk'
 import { pathAt } from './geometry'
 import { makeCrowdActor, PLAYER_EYE_HEIGHT, type CampusRole } from './crowdActor'
 import { CrowdSim, STEP, type Walker, type Witness } from './crowdSim'
@@ -246,7 +247,6 @@ export class CampusCrowd {
     return false
   }
   private readonly visible: Walker[] = []
-  private gateView = false
   constructor(
     private readonly world: CampusWorld,
     private readonly explorer: Explorer,
@@ -593,24 +593,12 @@ export class CampusCrowd {
     this.graphics.draw(students, t, dt > 0 && dt < 0.1 ? dt : 1 / 24, 1)
   }
   update(dt: number, walking: boolean, paused: boolean) {
-    const active = walking && !this.story.blocking && !paused
+    const atGate = this.story.gateConversation
+    const active = walking && !paused && !this.story.pausesNpcs
     this.graphics.group.visible = walking
-    this.available = active && !this.blocked() && !this.story.equipped && !this.explorer.seated && !this.explorer.locked
-    if (!active) this.actions(0)
-    // 盤查時模擬暫停。僅在切入對話時重畫一次，剔除正好停在鏡頭與警衛之間的行人。
-    const guard = this.world.storyProps.guard?.obstacle
-    const talkingAtGate = walking && this.story.gate !== 'idle'
-    if (talkingAtGate && !this.gateView && guard) {
-      const p = this.explorer.pos, dx = guard.x - p.x, dz = guard.z - p.z
-      const visible = this.visible.filter(w => {
-        const x = w.pos.x - p.x, z = w.pos.z - p.z
-        const t = (x * dx + z * dz) / Math.max(0.01, dx * dx + dz * dz)
-        return t < 0 || t > 1 || Math.hypot(x - dx * t, z - dz * t) > 0.6
-      })
-      this.graphics.draw(visible, this.sim.time + this.remainder, 0, this.remainder / STEP)
-    }
-    this.gateView = talkingAtGate
+    this.available = active && this.canAct() && !this.explorer.seated
     if (!active) {
+      this.actions(0)
       this.voice.stop()
       this.prompt.hidden = this.bubble.hidden = true
       this.focus = null
@@ -648,13 +636,16 @@ export class CampusCrowd {
       saying: Walker | null = null
     this.focus = null
     const halfAngle = Math.atan(camera.aspect * Math.tan((camera.fov * Math.PI) / 360))
+    const guard = atGate ? this.world.storyProps.guard?.obstacle : undefined
     for (const w of this.sim.people) {
       const d = dist(v, w.pos)
       if (d > (this.maxPeople < 20 ? 33 : 54) || d < 0.36) continue
       const a = Math.abs(deltaAngle(bearing(v, w.pos) - v.yaw))
       if (a > (this.maxPeople < 20 ? halfAngle + 0.2 : Math.PI * 0.63) && d > 2.8) continue
+      // 問答期間行人仍在移動，只剔除當前畫面中擋住警衛的角色。
+      if (guard && obscuresGuard(v, guard, w.pos)) continue
       people.push(w)
-      if (d > 13 || Math.abs(v.y - w.y) > 2.8) continue
+      if (atGate || d > 13 || Math.abs(v.y - w.y) > 2.8) continue
       const score = d + 3 * a
       const involved = this.sim.disputes.involved(w)
       const canHelp = involved && this.sim.disputes.canMediate(w)
@@ -693,7 +684,8 @@ export class CampusCrowd {
     this.talking = saying && people.includes(saying) ? saying : null
     this.speech(this.talking)
     const speaker = this.bubble.hidden ? null : this.talking
-    this.voice.update(speaker, speaker ? dist(v, speaker.pos) : Infinity, this.sim.time)
+    if (atGate) this.voice.stop()
+    else this.voice.update(speaker, speaker ? dist(v, speaker.pos) : Infinity, this.sim.time)
   }
   debug() {
     return {

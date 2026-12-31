@@ -16,14 +16,20 @@ body:is(.is-cine,.is-story,.visit-cabin) .ph-launch, #ui:has(.modal.is-open) .ph
 body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
 .ph-shell {
   --ph-blue:#4253d8; --ph-ink:#181e3c; --ph-muted:#646d87;
-  position:fixed; inset: var(--ph-y,0px) 0 auto; margin:0 auto; top:calc(var(--ph-y,0px) + var(--ph-vh,100dvh)/2);
-  transform:translateY(-50%); padding:0; width:min(352px,88vw); height:min(654px,var(--ph-vh,100dvh) - 44px);
+  /* 與 visualViewport 的右下角對齊，切換應用程式或叫出鍵盤都不切回置中對話框。 */
+  --ph-grip:clamp(31px,min(8.7vw,10dvh),67px);
+  --ph-right:calc(var(--safe-r,0px) + var(--ph-grip)*1.45);
+  --ph-bottom:clamp(14px,5dvh,47px);
+  --ph-height:min(586px,81dvh,var(--ph-vh,100dvh) - var(--ph-bottom) - var(--safe-t,0px) - 10px,106vw);
+  position:fixed; inset:auto var(--ph-right) auto auto; margin:0; padding:0;
+  top:calc(var(--ph-y,0px) + var(--ph-vh,100dvh) - var(--ph-bottom) - var(--ph-height));
+  width:min(312px,56vw,max(224px,44dvh)); height:var(--ph-height);
   max-width:none; max-height:none; background:#fafbff; color:var(--ph-ink); border:7px solid #0b0d15; border-radius:42px;
   box-shadow:0 0 0 2px #858a99,0 0 0 4px #242838,0 22px 65px #05081ab0; overflow:visible;
   font:500 15px/1.4 var(--tc); user-select:none; -webkit-user-select:none; overscroll-behavior:contain;
 }
 .ph-shell[open] { display:flex; flex-direction:column; }
-.ph-shell::backdrop { background:#070e2829; backdrop-filter:blur(1.5px); }
+.ph-shell::backdrop { background:transparent; }
 .ph-shell button { touch-action: manipulation; }
 .ph-shell button:focus-visible { outline:3px solid #879aff; outline-offset:-3px; }
 .ph-shell button:active { scale:.97; }
@@ -40,7 +46,7 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
 .ph-head { display:flex; align-items:center; justify-content:space-between; flex:none; height:46px; padding:0 10px; font-size:17px; }
 .ph-shell .ph-head button { width:40px; height:40px; border-radius:50%; }
 .ph-head button:hover { background:#8491a027; }
-.ph-screen { flex:1; min-height:0; position:relative; overflow:hidden; outline:none; }
+.ph-screen { flex:1; min-height:0; position:relative; overflow:hidden; outline:none; container-type:size; }
 .ph-shell .ph-bar { height:28px; flex:none; width:44%; align-self:center; }
 .ph-bar::after { content:''; display:block; height:5px; border-radius:8px; width:75%; background:currentColor; }
 .ph-toast { position:absolute; z-index:10; bottom:46px; left:50%; transform:translateX(-50%); color:white; background:#10142cec; padding:10px 16px; border-radius:25px; font-size:14px; white-space:nowrap; pointer-events:none; }
@@ -94,27 +100,22 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
 .ph-clock article div { display:flex; justify-content:center; gap:10px; }
 .ph-shell .ph-clock button { background:#edf0ff; color:var(--ph-blue); font-weight:650; width:42%; height:44px; border-radius:25px; }
 .ph-shell .ph-clock button+button { color:white; background:var(--ph-blue); }
-@media(max-height:600px) {
-  .ph-status { height:30px; } .ph-status i { height:19px; } .ph-status i::after { top:5px; }
-  .ph-head { height:39px; } .ph-shell .ph-bar { height:22px; }
-  .ph-home { padding:4% 16px; } .ph-home nav { row-gap:12px; } .ph-home button i { width:48px; }
-  .ph-shell[data-app=home] .ph-head { top:30px; } .ph-calc output { font-size:28px; } .ph-calc section { gap:4px; }
-  .ph-clock { gap:6px; } .ph-clock article { padding:14px 6px; }
-}
-@media(orientation:landscape) and (max-height:560px) {
-  .ph-shell { width:min(590px,81vw); height:min(356px,var(--ph-vh,100dvh) - 38px); border-radius:30px; border-width:6px; }
-  .ph-status { height:26px; margin:0 19px; }
+@media(max-height:610px), (max-width:600px) {
+  .ph-shell { --ph-height:min(510px,90dvh,var(--ph-vh,100dvh) - var(--ph-bottom) - var(--safe-t,0px) - 10px,106vw); border-radius:31px; border-width:5px; width:min(56vw,clamp(220px,56dvh,286px)); }
+  .ph-status { height:26px; margin:0 14px; font-size:11px; }
+  .ph-status i { width:48px; height:15px; } .ph-status i::after { top:4px; width:7px; height:7px; }
+  .ph-status span { gap:1px; } .ph-status svg { width:13px; } .ph-status svg:last-child { width:17px; }
+  .ph-head { height:36px; font-size:15px; padding:0 3px; } .ph-shell .ph-bar { height:21px; }
   .ph-shell:not([data-app=home]) .ph-status { display:none; }
-  .ph-shell .ph-bar { width:31%; }
-  .ph-home { display:grid; grid-template-columns:36% 1fr; padding:0 6% 0 1%; align-items:center; gap:4%; }
-  .ph-home nav { grid-template-columns:repeat(4,1fr); gap:clamp(8px,5vh,20px) 0; padding:12px 6px; border:1px solid #fffeff2b; border-radius:26px; background:#0a295444; backdrop-filter:blur(12px); }
-  .ph-home button i { width:clamp(38px,15vh,56px); }
-  .ph-shell[data-app=home] .ph-head { right:3px; top:24px; }
-  .ph-home time { font-size:min(11vw,64px); }
-  .ph-clock,.ph-calc { flex-direction:row; align-items:center; gap:14px; }
-  .ph-calc>div { width:34%; } .ph-calc section { height:100%; }
-  .ph-shell .ph-calc button { font-size:18px; }
-  .ph-clock article { width:54%; }
+  .ph-shell[data-app=home] .ph-head { top:23px; right:6px; }
+  .ph-shell[data-app=home] .ph-head [data-hide] { width:32px; height:32px; }
+}
+@media (orientation:portrait) {
+  .ph-shell {
+    --ph-grip:clamp(27px,7.7vw,56px);
+    --ph-height:min(586px,max(302px,44dvh),var(--ph-vh,100dvh) - var(--ph-bottom) - var(--safe-t,0px) - 10px,102vw);
+    width:clamp(184px,52vw,312px);
+  }
 }
 /* 使用遊戲即時畫面取景，控制鍵不會被拍進照片。 */
 .ph-shell[data-app=camera] { background:#111522; color:white; }
@@ -140,41 +141,60 @@ body.ph-open :is(#labels,#ui,.visit-action) { visibility:hidden !important; }
 .ph-shell .ph-zoom button { width:40px; height:40px; border-radius:50%; font:600 14px var(--num); }
 .ph-shell .ph-zoom button[aria-pressed=true] { color:#ffde73; background:#ffffff36; }
 .ph-shell[data-app=camera] .ph-toast { bottom:calc(180px + var(--safe-b)); }
-@media(orientation:landscape) and (max-height:560px) {
-  .ph-controls { top:50%; left:auto; right:calc(20px + var(--safe-r)); transform:translateY(-50%); flex-direction:column-reverse; bottom:auto; gap:clamp(10px,6vh,32px); }
-  .ph-zoom { bottom:calc(16px + var(--safe-b)); }
-  .ph-cam-top { right:calc(103px + var(--safe-r)); }
-  .ph-cam-top span { left:calc(50% + 44px); }
-  .ph-shell[data-app=camera] .ph-toast { bottom:calc(83px + var(--safe-b)); }
-}
-
-/* 第一人稱握持：手機由畫面下方抬起，手掌只包住機身邊緣，不吃掉 app 內容。 */
-.ph-shell[open]:not([data-app=camera]) {
-  animation:ph-phone-rise .42s cubic-bezier(.2,.8,.2,1) both;
-}
-.ph-shell[data-app=camera][open] { animation:none; }
+/* 只在開啟手機的那一刻由右下抬起。換 App 時不重新播放、也不水平移動。 */
+.ph-shell[open] { animation:ph-phone-rise .32s cubic-bezier(.2,.8,.2,1) both; transform-origin:90% 80%; }
 @keyframes ph-phone-rise {
-  from { opacity:0; transform:translateY(calc(-50% + 22vh)) rotate(1.2deg) scale(.94); filter:brightness(.84); }
-  to { opacity:1; transform:translateY(-50%) rotate(0) scale(1); filter:none; }
+  from { opacity:0; transform:translate(6%,32%) rotate(5deg); }
+  to { opacity:1; transform:none; }
 }
+@media(prefers-reduced-motion:reduce){.ph-shell[open]{animation:none}}
 .ph-screen,.ph-status,.ph-head,.ph-bar { position:relative; z-index:1; }
 .ph-head,.ph-bar { z-index:3; }
-.ph-home [data-app-id=ranks] i { color:white;background:linear-gradient(145deg,#ffbc57,#f66a4e 63%,#c12a4f) }
+.ph-home [data-app-id=ranks] i { color:white;background:linear-gradient(145deg,#ffbc57,#f36b58 63%,#c12a4f) }
 .ph-home [data-app-id=ranks] { grid-column:2; }
-.ph-shell[data-app=camera] .ph-screen {border-radius:inherit}
-.ph-cam-top span { max-width:43%; text-overflow:ellipsis; overflow:hidden; font-size:12px; }
-.ph-hand { position:absolute;inset:0;pointer-events:none;z-index:3;--skin:#d69472;--rim:#904935;--grip:clamp(46px,8.8vmin,70px) }
-.ph-cuff {position:absolute;right:calc(-1.53 * var(--grip));bottom:calc(-3.05 * var(--grip));width:calc(var(--grip)*1.9);height:calc(var(--grip)*4);background:linear-gradient(95deg,#70293d,#a14a54 50%,#641b2c);transform:rotate(-22deg);border-top:12px solid #efdcbd;border-radius:24%;box-shadow:inset 0 6px 8px #6a393650}
-.ph-palm {position:absolute;right:calc(-1.25 * var(--grip));bottom:-4%;width:calc(var(--grip)*1.19);height:54%;border-radius:40% 65% 39% 32%;background:linear-gradient(106deg,#774639 3%,var(--skin) 36%,#edb99b 80%,#b16a4e);box-shadow:inset -7px -14px 19px #93453659}
-.ph-finger {position:absolute;width:calc(var(--grip)*.8);height:calc(var(--grip)*.57);border-radius:50% 40% 52% 45%;background:linear-gradient(160deg,#ffdcbe,#da997d 58%,#995342);box-shadow:inset -5px -3px 7px #7f382455,1px 4px 7px #34172055}
-.ph-finger-left-1 {left:calc(-.85 * var(--grip));bottom:36%;transform:rotate(-12deg)}
-.ph-finger-left-2 {left:calc(-.89 * var(--grip));bottom:26%;transform:rotate(-6deg)}
-.ph-palm-left,.ph-cuff-left,.ph-finger-right-2 {display:none}
-.ph-finger-right-1 {right:calc(-.89 * var(--grip));height:calc(2.29 * var(--grip));width:calc(.79 * var(--grip));bottom:19%;border-radius:56% 49% 35% 30%;transform:rotate(-16deg);background:linear-gradient(107deg,#ffcfb2,#e9ab86 56%,#b97157);box-shadow:inset 5px 4px 6px #fee1cc88, -4px 3px 7px #411d2444}
-.ph-finger-right-1:after{content:'';position:absolute;left:14%;top:7%;width:64%;height:24%;background:linear-gradient(135deg,#ffdcca,#e4a893);border-radius:50% 50% 36% 36%;border-top:3px solid #ffdfc5;box-shadow:0 1px 3px #a15c4960}
-@media(orientation:landscape) and (max-height:560px){.ph-home [data-app-id=ranks]{grid-column:auto}.ph-shell .ph-home nav button{font-size:12px}.ph-home button i{width:clamp(36px,6vw,52px)}.ph-finger-left-1{bottom:38%}.ph-cam-top{top:12px;left:14px;right:96px}.ph-controls{right:16px}.ph-zoom{bottom:14px}}
-@media (max-height:610px) and (orientation:portrait){.ph-home nav{grid-template-columns:repeat(4,1fr);gap:10px 3px}.ph-home [data-app-id=ranks]{grid-column:auto}.ph-shell .ph-home nav button{font-size:12px}}
-@media (prefers-reduced-motion:reduce){.ph-shell[open]:not([data-app=camera]){animation:none}}
+.ph-shell[data-app=camera] .ph-screen { border-radius:inherit; --safe-t:0px; --safe-b:0px; --safe-l:0px; --safe-r:0px; }
+.ph-cam-top span { max-width:39%; text-overflow:ellipsis; overflow:hidden; font-size:12px; }
+.ph-hand { position:absolute;inset:0;pointer-events:none;z-index:4;--g:var(--ph-grip); }
+.ph-cuff { position:absolute;right:calc(-1.9 * var(--g));bottom:calc(-3.14 * var(--g));width:calc(var(--g)*2);height:calc(var(--g)*4);background:linear-gradient(95deg,#70293d,#a14a54 50%,#641b2c);transform:rotate(-22deg);border-top:9px solid #efdcbd;border-radius:24%;box-shadow:inset 0 6px 8px #6a393650; }
+.ph-palm { position:absolute;right:calc(-1.31 * var(--g));bottom:-5%;width:calc(var(--g)*1.22);height:min(48%,var(--g)*4.2);border-radius:38% 72% 42% 38%;transform:rotate(-4deg);background:linear-gradient(108deg,#774639 3%,#d69472 36%,#edb99b 80%,#b16a4e);box-shadow:inset -7px -14px 19px #93453659; }
+.ph-thumb { position:absolute;right:calc(-.85 * var(--g));height:calc(2.38 * var(--g));width:calc(.81 * var(--g));bottom:17%;border-radius:56% 49% 35% 30%;transform:rotate(-15deg);background:linear-gradient(107deg,#ffcfb2,#e9ab86 56%,#b97157);box-shadow:inset 5px 4px 6px #fee1cc88,-4px 3px 7px #411d2444; }
+.ph-thumb::after { content:'';position:absolute;left:14%;top:7%;width:64%;height:24%;background:linear-gradient(135deg,#ffdcca,#e4a893);border-radius:50% 50% 36% 36%;border-top:2px solid #ffdfc5;box-shadow:0 1px 3px #a15c4960; }
+/* 依機身內部尺寸排版，而非把手機橫過來佔據遊戲中央。 */
+@container (max-height:550px) or (max-width:285px) {
+  .ph-home { padding:3cqh 5% 4cqh; gap:2cqh; overflow:auto; }
+  .ph-home section { gap:1cqh; } .ph-date { font-size:13px; }
+  .ph-home time { font-size:clamp(31px,12cqh,55px); }
+  .ph-location { font-size:11px; padding:3px 8px; }
+  .ph-home nav { gap:clamp(3px,2cqh,10px) 3px; }
+  .ph-shell .ph-home nav button { font-size:12px; gap:3px; }
+  .ph-home button i { width:min(19cqw,14cqh,51px); min-width:30px; }
+  .ph-calc { padding:3px 9px; gap:4px; } .ph-calc output { font-size:26px; }
+  .ph-calc section { gap:4px; } .ph-shell .ph-calc button { font-size:17px; }
+  .ph-clock { gap:7px; padding:7px; overflow:auto; } .ph-clock article { padding:9px 4px; }
+  .ph-clock strong,.ph-clock output { font-size:min(12cqw,32px); margin:3px 0 7px; }
+  .ph-clock .ph-icon { width:16px; } .ph-clock small { font-size:12px; }
+  .ph-notes { padding:2px 9px 5px; } .ph-notes>div { font-size:10px; }
+  .ph-shell .ph-notes button { font-size:12px; }
+  .ph-cam-top { top:8px; left:8px; right:8px; }
+  .ph-cam-top span { display:none; }
+  .ph-controls { bottom:13px; gap:5cqw; } .ph-zoom { bottom:80px; padding:2px; }
+  .ph-shell .ph-controls button { width:40px; height:40px; }
+  .ph-shell .ph-controls .ph-shutter { width:56px; height:56px; }
+  .ph-shell .ph-zoom button { height:34px; width:34px; }
+  .ph-shell[data-app=camera] .ph-toast { bottom:125px; max-width:96%; white-space:normal; }
+}
+@container (max-height:305px) {
+  .ph-home { padding:3px 5% 5px; gap:5px; }
+  .ph-home section { gap:2px; } .ph-date { display:none; }
+  .ph-home nav { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px 1px; }
+  .ph-home [data-app-id=ranks] { grid-column:auto; }
+  .ph-shell .ph-home nav button { font-size:11px; white-space:nowrap; }
+  .ph-home button i { width:min(17cqw,16cqh); }
+  .ph-calc small { min-height:12px; font-size:11px; } .ph-calc output { font-size:20px; }
+}
+@container (max-height:230px) {
+  .ph-home section { display:none; } .ph-home { justify-content:center; }
+}
 
 /* 排行榜：一眼先看存活時間，再看本機紀錄與玩法。 */
 .ph-ranks {

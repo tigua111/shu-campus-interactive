@@ -210,8 +210,8 @@ async function boot(): Promise<void> {
       explorer.resetToStart()
       u.setMode('walk')
     },
-    touchMove: (x, y) => { if (!phone.open) explorer.setTouchMove(x, y) },
-    touchLook: (dx, dy) => { if (!phone.open) explorer.addLook(dx, dy) },
+    touchMove: (x, y) => { if (!phone.open && !story?.blocking) explorer.setTouchMove(x, y) },
+    touchLook: (dx, dy) => { if (!phone.open && !story?.blocking) explorer.addLook(dx, dy) },
     jump: () => {
       if (!story?.blocking) explorer.jump()
     },
@@ -504,13 +504,16 @@ async function boot(): Promise<void> {
     }
     visits?.update()
     const walking = u.started && explorer.mode === 'walk' && !cine.active && !visits?.inside
-    const suspended = paused() || !!story?.blocking || document.hidden
-    store?.update(dt, walking, suspended)
-    tea?.update(dt, walking, suspended)
+    const atGate = !!story?.gateConversation
+    const worldPaused = paused() || document.hidden
+    const suspended = worldPaused || !!story?.blocking
+    const npcPaused = worldPaused || !!story?.pausesNpcs
+    store?.update(dt, walking, npcPaused, atGate)
+    tea?.update(dt, walking, npcPaused, atGate)
     rally.update(dt, walking, suspended)
-    bike.update(dt, walking, suspended)
+    bike.update(dt, walking, npcPaused)
     crowd.update(dt, walking,
-      interrupted() || !!visits?.inside || (phone.open && !phone.takingPhoto))
+      interrupted() || document.hidden || !!visits?.inside || (phone.open && !phone.takingPhoto))
     carry?.update(dt, walking, suspended)
     if (mobileCull) {
       const walking = explorer.mode === 'walk' && !cine.active
