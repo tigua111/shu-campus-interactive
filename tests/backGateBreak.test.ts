@@ -26,6 +26,21 @@ function approach(w: Walker, distance: number) {
 }
 
 describe('後校門欄杆', () => {
+  it('六人和捷徑均在圍牆外，面向試院路，校內不能隔牆剪菸', () => {
+    const {sim,row,v} = scene()
+    const dz = railEnd.z - eastPost.z, dx = railEnd.x - eastPost.x
+    const outside = (p: {x: number, z: number}) =>
+      ((p.x - eastPost.x) * dz - (p.z - eastPost.z) * dx) / Math.hypot(dx, dz)
+    expect(outside(v)).toBeGreaterThan(2)
+    for (const w of row) {
+      expect(outside(w.pos)).toBeGreaterThan(.46)
+      expect(outside(w.pos)).toBeLessThan(.51)
+      expect(outside(approach(w,1.5))).toBeGreaterThan(1.8)
+      const inside = approach(w,-1.55)
+      expect(outside(inside)).toBeLessThan(-.8)
+      expect(sim.canCut(w,inside)).toBe(false)
+    }
+  })
   it('六人同層分散，皆能走近，留出後門入口和欄杆前的人行帶', () => {
     const {sim,row,v,target} = scene()
     expect(row).toHaveLength(6)
@@ -85,9 +100,9 @@ describe('後校門欄杆', () => {
       if (side) {
         pass(1.21)
         expect(target.pose).toBe('punch')
-        v.x = target.pos.x + 1.22
-        v.z = target.pos.z + .22
-      } else v.z += 4
+        v.x = target.pos.x - 1.22
+        v.z = target.pos.z - .22
+      } else v.z -= 4
       pass(3)
       expect(impact).not.toHaveBeenCalled()
     }

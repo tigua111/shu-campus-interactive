@@ -11,9 +11,9 @@ export const eastPost = {
 export const railEnd = { x: 100, z: -55.3 }
 const normal = Math.atan2(eastPost.z - railEnd.z, railEnd.x - eastPost.x)
 const nx = Math.sin(normal), nz = Math.cos(normal)
-// 欄杆含牆帽及身體的碰撞距離為 .46 m；切向錯開組距，面向校內。
+// 欄杆含牆帽及身體的碰撞距離為 .46 m；沿原欄杆切向分組，站在牆外、面向試院路。
 function spot(along: number, turn: number, gap = .49, variation = 0): RailSpot {
-  return { x: eastPost.x + nz * along + nx * gap, z: eastPost.z - nx * along + nz * gap, yaw: normal + turn, variation }
+  return { x: eastPost.x + nz * along - nx * gap, z: eastPost.z - nx * along - nz * gap, yaw: normal - Math.PI - turn, variation }
 }
 export const RAIL_SPOTS = [
   spot(1.88, .32, .49, 3), spot(3.37, -.14, .48), spot(4.75, -.32),

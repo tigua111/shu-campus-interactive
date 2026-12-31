@@ -41,6 +41,7 @@ export class RailEffects {
   private matrix = new THREE.Matrix4()
   private origin = new THREE.Vector3()
   private mouth = new THREE.Vector3()
+  private puff = new THREE.Vector3()
   private cutAt = -Infinity
   private blades = new THREE.Group()
   private tip = new THREE.Group()
@@ -69,7 +70,8 @@ export class RailEffects {
       const fall = Math.max(0, t - .1)
       this.tip.position.copy(this.origin)
       this.tip.position.y = Math.max(this.tipFloor, this.origin.y + .26 * fall - 4.9 * fall * fall)
-      this.tip.position.z += .19 * fall
+      this.tip.position.x += Math.sin(this.tip.rotation.y) * .19 * fall
+      this.tip.position.z += Math.cos(this.tip.rotation.y) * .19 * fall
       this.tip.rotation.x = 1.57 + fall * 10
       this.tip.scale.setScalar(1 - THREE.MathUtils.smoothstep(t, .54, .74))
       this.tip.children[1].visible = t < .14
@@ -92,12 +94,14 @@ export class RailEffects {
     // 放下手後才呼出一小團煙，離開吸菸動作立刻停止繪製。
     const breath = ember.parent!.userData.breath as number
     if (breath < 0 || breath > 1.8) return
-    this.mouth.set(0, .632, .15).applyMatrix4(ember.parent!.parent!.matrixWorld)
+    const torso = ember.parent!.parent!.matrixWorld
+    this.mouth.set(0, .632, .15).applyMatrix4(torso)
+    this.puff.set(-.22, 0, .37).transformDirection(torso).multiplyScalar(.43)
     for (let i = 0; i < 6; i++) {
       const a = breath - i * .115
       if (a <= 0 || a >= 1.2) continue
       this.matrix.makeScale(.082 + a * .33, .22 * Math.sin(a * 2.61), 1)
-      this.matrix.setPosition(this.mouth.x - a * .22, this.mouth.y + a * a * .32, this.mouth.z + a * .37)
+      this.matrix.setPosition(this.mouth.x + a * this.puff.x, this.mouth.y + a * a * .32, this.mouth.z + a * this.puff.z)
       this.planes.setMatrixAt(this.planes.count++, this.matrix)
     }
   }
