@@ -52,6 +52,38 @@ it('固定重用每個 SKU 的 held model，拿取/吃喝跟隨右手，sku null
   expect(riceBall?.visible).toBe(false)
 })
 
+it('look 依 progress 原地掃視並低頭看價，且不持有商品', () => {
+  const shopper = makeShopperActor(7)
+  shopper.update(frame({ action: 'pick', progress: 0.8 }), 0.1)
+  const held = shopper.root.getObjectByName('held-model/4')
+  expect(held?.visible).toBe(true)
+
+  let head: THREE.Group | undefined
+  shopper.root.traverse((object) => {
+    if (
+      object instanceof THREE.Group &&
+      Math.abs(object.position.y - 0.595) < 0.001 &&
+      Math.abs(object.position.z - 0.019) < 0.001
+    )
+      head = object
+  })
+  expect(head).toBeDefined()
+
+  shopper.update(frame({ action: 'look', progress: 0, sku: 4 }), 0.1)
+  const firstLook = head!.rotation.clone()
+  const anchoredPosition = shopper.root.position.clone()
+  shopper.update(frame({ action: 'look', progress: 0.5, sku: 4 }), 0.1)
+  const priceLook = head!.rotation.clone()
+  shopper.update(frame({ action: 'look', progress: 1, sku: 4 }), 0.1)
+
+  expect(shopper.root.position.x).toBeCloseTo(anchoredPosition.x, 8)
+  expect(shopper.root.position.y).toBeCloseTo(anchoredPosition.y, 8)
+  expect(shopper.root.position.z).toBeCloseTo(anchoredPosition.z, 8)
+  expect(priceLook.x).toBeGreaterThan(firstLook.x + 0.05)
+  expect(head!.rotation.y).toBeGreaterThan(firstLook.y + 0.15)
+  expect(held?.visible).toBe(false)
+})
+
 it('依 id 決定學生/老師外觀，且 teacher shopper 不露出 clipboard', () => {
   const teacher = makeShopperActor(0)
   const student = makeShopperActor(1)

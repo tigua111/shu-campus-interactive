@@ -3,7 +3,7 @@ import { ShopperSim } from '../src/campus/shopperSim'
 import { StoreCart } from '../src/campus/storeCart'
 import { createStoreGoods } from '../src/campus/storeGoods'
 import { SHOP_Y, lowerShop, shopPoint } from '../src/campus/shopWalk'
-import { dist } from '../src/campus/storeRoute'
+import { crossedExit, dist, inside } from '../src/campus/storeRoute'
 import { floorAt } from '../src/campus/westWalk'
 
 const { slots } = createStoreGoods()
@@ -18,14 +18,42 @@ function open(seed = 39) {
 }
 
 describe('商店顧客交通層', () => {
-  it('保留原 0..3 身分並擴至七人，茶客各有服務站位', () => {
+  it('九名超商顧客與兩名茶客，保留原身分與茶屋站位', () => {
     const { sim } = open()
-    expect(sim.people).toHaveLength(7)
+    expect(sim.people).toHaveLength(11)
+    expect(sim.people.filter(a => inside(a.pos))).toHaveLength(8)
     expect(sim.people.slice(0, 4).map(a => [a.id, a.aisle])).toEqual([
       [0, 'east'], [1, 'west'], [2, 'west'], [3, 'tea'],
     ])
     expect(sim.people.filter(a => a.aisle === 'tea')).toHaveLength(2)
     expect(dist(sim.people[3].pos, sim.people[4].pos)).toBeGreaterThan(.45)
+  })
+
+  it('閒逛客會停看不同位置、空手跨出真實店門，沒有排隊或逃單', () => {
+    const { sim } = open()
+    const visitors = sim.people.filter(a => a.tour)
+    expect(visitors).toHaveLength(4)
+    const looked = visitors.map(() => new Set<string>())
+    const left = new Set<number>()
+    let invalid = false
+    for (let i = 0; i < 1600 && left.size < visitors.length; i++) {
+      const before = visitors.map(a => ({ ...a.pos }))
+      sim.update(.05, viewer)
+      visitors.forEach((a, j) => {
+        if (a.action === 'look' && inside(a.pos)) looked[j].add(`${a.pos.u.toFixed(1)}:${a.pos.v.toFixed(1)}`)
+        if (a.slot !== -1 || a.sku !== null || a.cart.pending.length || a.cart.cash !== 500 ||
+            a.cart.owned.length || sim.runner === a || sim.line.includes(a)) invalid = true
+        if (crossedExit(before[j], a.pos)) {
+          expect(looked[j].size).toBeGreaterThanOrEqual(2)
+          expect(a.phase).toBe('leave')
+          left.add(a.id)
+        }
+      })
+    }
+    expect(invalid).toBe(false)
+    expect(left.size).toBe(4)
+    expect(sim.totals.browsed).toBeGreaterThanOrEqual(4)
+    expect(sim.totals.purchases).toBeGreaterThan(0)
   })
 
   it('reaction 凍結只暫停行為，yieldToPlayer 每次至多挪十公分且不進牆或人', () => {
@@ -51,7 +79,7 @@ describe('商店顧客交通層', () => {
     expect(sim.people.filter(b => b !== a).every(b => dist(a.pos, b.pos) >= .489)).toBe(true)
   })
 
-  it('玩家長駐入口或貨架前，七名顧客仍能離店並且不穿過玩家', () => {
+  it('玩家長駐入口或貨架前，所有顧客仍能離店並且不穿過玩家', () => {
     for (const [seed, u, v] of [[100, 11.69, .46], [103, 13.4, -6.96]]) {
       const { sim } = open(seed)
       const player = { u, v, y: SHOP_Y }

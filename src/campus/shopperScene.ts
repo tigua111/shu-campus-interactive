@@ -9,11 +9,21 @@ import { sfx } from './sfx'
 import type { TaskHooks } from './taskBodies'
 
 const angle=Math.atan2(SIN,COS)
-const faces = [80,81,82,86,87,85,88,89]
+const faces = [80,81,82,86,87,85,88,89,91,92,93]
+const browsing = [
+  ['我就看看，先不買。','等下節課再決定。','有沒有便宜一點的？','進來吹個冷氣。'],
+  ['這排好像沒特價。','兩件打折，可是我只想買一件。','上週是不是比較便宜？','怎麼又換包裝了？'],
+  ['算了，錢包說不行。','還是回去喝水好了。','沒看到想吃的，走吧。','省下來，晚餐加顆蛋。'],
+]
 const role=(a:Customer)=>faces[a.id]%5===0?'老師':'同學'
 function remark(a:Customer) {
   if(a.reaction>0) return '欸！我還在買東西耶！'
   switch (a.phase) {
+    case 'look': {
+      if(!a.tour || a.age<.35 || a.age>3.4)return ''
+      const line=a.stop===0 ? 0 : a.stop===a.tour.stops.length-1 ? 2 : 1
+      return browsing[line][(a.id+a.visits+a.stop-line)%4]
+    }
     case 'order':return a.sku===null?'微糖少冰，謝謝！':'我的飲料好了！'
     case 'browse':return ['上課前先補點咖啡因。','午餐就靠你了。','下節課在哪一棟啊？','這個有第二件六折嗎？'][a.id%4]
     case 'pay':return a.sku!==null ? `這個${GOODS[a.sku].name}，用載具。` : ''

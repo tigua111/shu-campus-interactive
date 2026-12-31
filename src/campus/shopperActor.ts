@@ -9,7 +9,7 @@ export interface ShopperFrame {
   speed: number
   distance: number
   time: number
-  action: 'idle' | 'walk' | 'run' | 'pick' | 'pay' | 'eat' | 'drink' | 'fall' | 'rise' | 'talk' | 'phone'
+  action: 'idle' | 'walk' | 'run' | 'pick' | 'pay' | 'eat' | 'drink' | 'fall' | 'rise' | 'talk' | 'phone' | 'look'
   progress: number
   sku: number | null
   shelfHeight?: number
@@ -19,7 +19,7 @@ export interface ShopperFrame {
 const angle = Math.atan2(SIN, COS)
 const poses: Record<ShopperFrame['action'], CampusPose> = {
   idle: 'idle', walk: 'walk', run: 'jog', pick: 'idle', pay: 'talk', eat: 'idle', drink: 'idle',
-  fall: 'recoil', rise: 'idle', talk: 'talk', phone: 'phone',
+  fall: 'recoil', rise: 'idle', talk: 'talk', phone: 'phone', look: 'idle',
 }
 
 /** Same adult skeleton and wardrobe as pedestrians. Use the existing two-bone arm
@@ -40,8 +40,16 @@ export function makeShopperActor(id: number) {
     root.position.set(p.x,pos.y+root.userData.profile.groundOffset,p.z)
     root.rotation.y=angle+yaw
     const flinch = (frame.reaction??0)>0 && action!=='fall' && action!=='rise'
-    animate(flinch ? 'recoil' : poses[action],frame.time,frame.speed,frame.distance,0,dt,
-      flinch ? 1-Math.min(1,frame.reaction!/.72) : t)
+    const lookT=THREE.MathUtils.clamp(Number.isFinite(t)?t:0,0,1)
+    const lookSweep=action==='look'&&!flinch?Math.sin((lookT-.5)*Math.PI):0
+    animate(flinch ? 'recoil' : poses[action],frame.time,frame.speed,frame.distance,
+      action==='look'&&!flinch ? .28*lookSweep : 0,dt,flinch ? 1-Math.min(1,frame.reaction!/.72) : t)
+    if(action==='look'&&!flinch){
+      const blend=1-Math.exp(-14*Math.min(Math.max(dt,0),.1))
+      const priceFocus=Math.sin(Math.PI*lookT)
+      head.rotation.x+=((.025+.14*priceFocus)-head.rotation.x)*blend
+      head.rotation.z+=(-.035*lookSweep-head.rotation.z)*blend
+    }
     if(hands.clipboard) hands.clipboard.visible=false
     if(hands.drink) hands.drink.visible=false
     if(action==='fall'||action==='rise') {
@@ -53,23 +61,24 @@ export function makeShopperActor(id: number) {
         leg.knee.rotation.x=.4*down+.86*Math.sin(Math.PI*down)
       }
     }
-    holder.visible=sku!==null
-    if(sku===null)for(const m of models.values())m.visible=false
-    if(sku===null && action!=='pick' && action!=='pay') return
+    const heldSku=action==='look'?null:sku
+    holder.visible=heldSku!==null
+    if(heldSku===null)for(const m of models.values())m.visible=false
+    if(heldSku===null && action!=='pick' && action!=='pay') return
     const beat=Math.sin(Math.PI*t)
     const sip=action==='drink'||action==='eat' ? THREE.MathUtils.smoothstep(beat,0,.96):0
     const reach=action==='pick'?beat:action==='pay'?.8*beat:0
-    const straw=sku!==null && sku>=8
+    const straw=heldSku!==null && heldSku>=8
     const height=action==='pick' ? THREE.MathUtils.clamp((frame.shelfHeight??1.22)/root.scale.y-.94,-.01,.59) : .34
     const y=.24+(height-.24)*reach+(straw?.20:.31)*sip
     const z=.28+.33*reach-(straw?.085:.077)*sip
     grip(.23-.195*sip-.13*reach,y,z,1)
-    if(sku===null)return
-    let model=models.get(sku)
+    if(heldSku===null)return
+    let model=models.get(heldSku)
     if(!model){
-      model=makeHeldModel(sku)
+      model=makeHeldModel(heldSku)
       model.position.y=-.08
-      holder.add(model);models.set(sku,model)
+      holder.add(model);models.set(heldSku,model)
     }
     for(const m of models.values())m.visible=m===model
     // Counter-rotate the wrist: an upright cup must not tip with every stride.

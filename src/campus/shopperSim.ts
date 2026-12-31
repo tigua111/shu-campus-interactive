@@ -6,7 +6,7 @@ import type { StoreSlot } from './storeGoods'
 import type { ShopperFrame } from './shopperActor'
 
 type Point = readonly [number, number]
-type Phase = 'arrive' | 'browse' | 'pick' | 'queue' | 'pay' | 'leave' | 'bolt' | 'fall' | 'rise' | 'snack' | 'stroll' | 'phone' | 'order'
+type Phase = 'arrive' | 'browse' | 'look' | 'pick' | 'queue' | 'pay' | 'leave' | 'bolt' | 'fall' | 'rise' | 'snack' | 'stroll' | 'phone' | 'order'
 type Aisle = 'west' | 'east' | 'tea' | 'rear'
 const spot = (u: number, v: number): Spot => ({ u, v, y: SHOP_Y })
 const heading = (a: Spot, b: Spot) => Math.atan2(b.u-a.u, b.v-a.v)
@@ -24,14 +24,47 @@ const rearOut: Point[] = [[11.55,-10.56],[11.55,-1.53]]
 const westIn: Point[] = [...inbound,[11.84,-6.95]]
 const eastIn: Point[] = [[16.66,.8],[16.82,-1.62],[16.82,-4.25]]
 const westOut: Point[] = [[11.55,-6.95],[11.55,-1.53]]
-const eastOut: Point[] = [[16.86,-4.25],[16.86,-1.65]]
+const eastOut: Point[] = [[17.43,-4.25],[17.43,-2.15]]
+// Pass behind the line rather than cutting through the paying customers.
+const passLine: Point[] = [...eastOut,[15.18,-2.15],[15.18,.12]]
 const teaIn: Point[] = [[-3.92,3.98],[-3.91,1.08]]
 const teaInSide: Point[] = [[-2.95,3.98],[-2.95,1.08]]
+// A window shopper follows actual shelf faces but never reserves an item.
+// Each stop has a clear approach, a viewing direction and its own pause.
+type LookStop = { path: Point[]; yaw: number }
+type Tour = { pause: number; enter: Point[]; stops: LookStop[]; out: Point[] }
+const tours: Tour[] = [
+  { pause:3.1, enter:eastIn, stops:[
+    {path:[[15.87,-4.53]], yaw:Math.PI},
+    {path:[[14.43,-4.61]], yaw:Math.PI},
+    {path:[[15.54,-4.54]], yaw:Math.PI},
+  ], out:passLine },
+  { pause:6.2, enter:[...eastIn,[16.82,-6.61]], stops:[
+    {path:[[17.75,-6.61]], yaw:0},
+    {path:[[19.37,-6.61]], yaw:Math.PI},
+    {path:[[20.58,-6.61],[20.59,-7.51]], yaw:Math.PI/2},
+    {path:[[20.58,-6.61],[20.59,-5.55]], yaw:Math.PI/2},
+  ], out:[[20.55,-4.46],...passLine] },
+  { pause:7.7, enter:[...rearIn,[20.58,-10.57]], stops:[
+    {path:[[20.59,-9.41]], yaw:Math.PI/2},
+    {path:[[20.59,-8.51],[19.45,-8.51]], yaw:0},
+    {path:[[17.83,-8.51]], yaw:Math.PI},
+    {path:[[19.24,-8.51]], yaw:Math.PI},
+    {path:[[17.55,-8.51]], yaw:0},
+  ], out:[[16.8,-8.51],[16.8,-4.54],...passLine] },
+  { pause:4.6, enter:[...inbound,[11.63,-8.99]], stops:[
+    {path:[[12.96,-9.04]], yaw:0},
+    {path:[[11.48,-9.04],[11.48,-10.67]], yaw:Math.PI},
+    {path:[[12.89,-10.65]], yaw:Math.PI},
+    {path:[[11.76,-10.73]], yaw:Math.PI},
+  ], out:[...rearOut,[11.55,.12]] },
+]
 const front = spot(18.76,-1.6)
 export const SECOND_TILL = spot(20.76,-1.62)
 const BODY_GAP = .51
 const wayOut = (a:Customer) => a.aisle==='rear' ? rearOut : a.aisle==='east' ? eastOut : westOut
-const restStops: Point[] = [[2.1,6.14],[-5.3,6.9],[.15,6.95],[-7,6],[-2.9,6.8],[-3.75,5.45],[3.75,6.68]]
+const restStops: Point[] = [[2.1,6.14],[-5.3,6.9],[.15,6.95],[-7,6],[-2.9,6.8],[-3.75,5.45],[3.75,6.68],
+  [-5.1,5.42],[1.27,7.38],[-2.2,7.66],[4.99,6.38]]
 
 export class Customer implements ShopperFrame {
   phase: Phase = 'arrive'
@@ -51,13 +84,15 @@ export class Customer implements ShopperFrame {
   index = 0
   focus = 0
   visits = 0
+  stop = 0
+  leftEmpty = false
   detour?: Spot
   blocked = 0
   best = Infinity
   reaction = 0
   arrivalDelay = 0
   yielded = false
-  constructor(readonly id: number, readonly cart: StoreCart, readonly aisle: Aisle, u: number, v: number) {
+  constructor(readonly id: number, readonly cart: StoreCart, readonly aisle: Aisle, u: number, v: number, readonly tour?:Tour) {
     this.pos = spot(u,v)
   }
   get sku() { return this.cart.held }
@@ -78,7 +113,7 @@ export class ShopperSim {
   readonly people: Customer[]
   readonly route = new ClerkRoute(SECOND_TILL)
   readonly line: Customer[] = []
-  readonly totals = { purchases: 0, drinks: 0, snacks: 0, escapes: 0, caught: 0 }
+  readonly totals = { purchases: 0, drinks: 0, snacks: 0, browsed: 0, escapes: 0, caught: 0 }
   private readonly refills: {id: number; at: number}[] = []
   runner?: Customer
   time = 0
@@ -94,7 +129,7 @@ export class ShopperSim {
       if (s.rack === 4 && s.side === 1 && s.u > 17.55 && s.u < 19.7) this.stock[1].push(id)
       if (s.rack === 2 && s.side === -1) this.stock[2].push(id)
     })
-    const buyer = (id:number, aisle:Aisle, u:number,v:number) => new Customer(id,store.newCustomer(),aisle,u,v)
+    const buyer = (id:number, aisle:Aisle, u:number,v:number,tour?:Tour) => new Customer(id,store.newCustomer(),aisle,u,v,tour)
     // Join a shop already open, rather than spawning a group at the same door.
     // Keep the original four identities and their starting routes. The added
     // shoppers use separate shelf faces and the second tea-window position;
@@ -104,9 +139,11 @@ export class ShopperSim {
       buyer(2,'west',6.8,1.63), buyer(3,'tea',-3.97,3.96),
       buyer(4,'tea',-2.95,4.54), buyer(5,'east',20.45,-4.28),
       buyer(6,'rear',13.2,-10.56),
+      buyer(7,'west',15.26,-4.55,tours[0]), buyer(8,'east',18.96,-6.61,tours[1]),
+      buyer(9,'rear',20.59,-8.98,tours[2]), buyer(10,'rear',12.33,-9.04,tours[3]),
     ]
     this.people.forEach((a,i) => this.arrive(a,
-      i===2 ? entry.slice(2) : i===3 ? teaIn : i===4 ? teaInSide : [], i<4 ? 0 : .55 + (i-4)*.32))
+      i===2 ? entry.slice(2) : i===3 ? teaIn : i===4 ? teaInSide : [], i<4 || a.tour ? 0 : .55 + (i-4)*.32))
   }
   private choose(a: Customer) {
     const stock = this.stock[a.aisle==='rear'?2:a.aisle==='east'?1:0]
@@ -123,6 +160,12 @@ export class ShopperSim {
   }
   private arrive(a: Customer, approach: Point[], delay=0) {
     if (a.aisle==='tea') { a.start('arrive',approach);a.arrivalDelay=delay;return }
+    if (a.tour) {
+      a.stop=0; a.leftEmpty=false
+      const enter=approach.length ? [...approach,...a.tour.enter] : []
+      a.start('arrive',[...enter,...a.tour.stops[0].path])
+      return
+    }
     a.slot = this.choose(a)
     const aisle = a.aisle==='rear' ? rearIn : a.aisle==='east' ? eastIn : westIn
     const path = approach.length ? [...approach,...aisle] : []
@@ -131,6 +174,14 @@ export class ShopperSim {
     if (s) path.push([s.u, a.aisle==='rear' ? -10.56 : a.aisle==='east' ? -4.38 : -6.95])
     a.start('arrive',path);a.arrivalDelay=delay
   }
+  private nextDisplay(a:Customer,tour:Tour) {
+    // On later visits a comparison stop can be skipped, never a corner.
+    if(a.visits && a.stop===1 && tour.stops.length>3 && this.random()<.45 &&
+      this.clearSegment(a,...tour.stops[3].path[0],a.pos,true)) a.stop++
+    const next=tour.stops[++a.stop]
+    if(next) a.start('arrive',next.path)
+    else a.start('leave',[...tour.out,...exit,restStops[a.id]])
+  }
   private checkout(a:Customer) {
     // Only one unpaid basket may own the clerk at a time, even before the
     // runner reaches the door. Never allocate a pursuit on a mere pickup.
@@ -138,7 +189,8 @@ export class ShopperSim {
     if (this.untilRun<=0 && !this.runner && this.route.phase==='till' && this.line[0]?.phase!=='pay') {
       this.runner = a
       this.untilRun = 2+Math.floor(this.random()*3)
-      a.start('bolt',[...way,[way[1][0],.12],...exit,restStops[a.id]])
+      const escape:Point[]=a.aisle==='east' ? passLine : [...way,[way[1][0],.12]]
+      a.start('bolt',[...escape,...exit,restStops[a.id]])
     } else {
       this.untilRun--
       a.start('queue',[...way,[16.86,-1.6]])
@@ -199,7 +251,7 @@ export class ShopperSim {
     }
   }
   private walk(a: Customer, goal: Spot, dt:number, viewer:Spot) {
-    if(a.detour && dist(a.pos,a.detour)<.04)a.detour=undefined
+    if(a.detour && dist(a.pos,a.detour)<.04) {a.detour=undefined;a.best=Infinity;a.blocked=0}
     const d = dist(a.pos,goal)
     const next = a.path[a.index+1]
     // A corner isn't a destination. Do not fight for the same centimetre if
@@ -207,11 +259,16 @@ export class ShopperSim {
     if (d<.001 || (next && (d<.78 || a.blocked>.45 && d<1.45) && this.clearSegment(a,...next,viewer,true))) return true
     if (d<a.best-.055) { a.best=d; a.blocked=0 } else a.blocked+=dt
     const running = a.phase==='bolt'
-    const speed = running ? 4.15 : 1.46 + .09*a.id
+    const speed = running ? 4.15 : a.tour ? 1.24 + .09*(a.id%4) : 1.46 + .09*a.id
     if (a.blocked>.32 && d<.61 && !next) {
       if(a.phase==='queue' && (this.line[0]!==a || atTill(a.pos)))return true
       if(a.phase==='leave'||a.phase==='stroll')return true
       if(a.phase==='arrive' && (a.aisle==='tea' ? atTeaBar(a.pos.u,a.pos.v,a.pos.y,Math.atan2(SIN,COS)) : d<.54))return true
+    }
+    if(a.blocked>1.05 && a.phase==='arrive' && !next && a.tour) {
+      // A display is optional. Never push through someone to see a price tag.
+      this.nextDisplay(a,a.tour)
+      return false
     }
     if(a.blocked>1.05 && a.phase==='arrive' && !next && a.slot>=0) {
       this.reshop(a,viewer,goal.v)
@@ -220,7 +277,7 @@ export class ShopperSim {
     if(a.blocked>.64 && (next || a.phase!=='arrive')) {
       a.detour=this.bypass(a,goal,viewer)
       // Give the departing shopper room to clear a one-person gap first.
-      if(!a.detour && a.phase==='arrive' && next) {
+      if(!a.detour && a.phase==='arrive' && next && this.people.some(b=>b!==a && dist(a.pos,b.pos)<.87)) {
         const back=heading(goal,a.pos)
         for(const side of [0,.72,-.72,1.25,-1.25]) {
           const p=spot(a.pos.u+Math.sin(back+side),a.pos.v+Math.cos(back+side))
@@ -243,6 +300,9 @@ export class ShopperSim {
       a.yaw=turn(a.yaw,angle+offset,dt)
       a.speed=speed; a.distance+=step
       a.action=running?'run':'walk'
+      if (a.tour && a.phase==='leave' && !a.leftEmpty && crossedExit(prev,a.pos)) {
+        a.leftEmpty=true; this.totals.browsed++
+      }
       if (running && this.runner===a && this.route.phase==='till' && crossedExit(prev,a.pos)) {
         this.route.trigger(a.pos); this.totals.escapes++
       }
@@ -304,6 +364,11 @@ export class ShopperSim {
     switch (a.phase) {
       case 'arrive': {
         if (a.aisle==='tea') { a.start('order',[],2.75);a.focus=Math.PI;break }
+        if(a.tour) {
+          a.start('look',[],a.tour.pause+this.random()*2.6)
+          a.focus=a.tour.stops[a.stop].yaw
+          break
+        }
         const s=this.slots[a.slot]
         if (!s) {
           const way=wayOut(a)
@@ -313,6 +378,10 @@ export class ShopperSim {
         a.focus=s.side===1?Math.PI:0
         break
       }
+      case 'look':
+        a.action='look'
+        if(a.progress>=1 && a.tour) this.nextDisplay(a,a.tour)
+        break
       case 'browse':
         if (a.progress>=1) { a.start('pick',[],1.05);a.focus=this.slots[a.slot].side===1?Math.PI:0 }
         break
@@ -349,6 +418,7 @@ export class ShopperSim {
         break
       case 'leave':
         if (a.sku!==null) a.start('snack',[],2.65)
+        else if(a.tour) a.start('phone',[],2.5+this.random()*6)
         else this.stroll(a)
         break
       case 'snack':
