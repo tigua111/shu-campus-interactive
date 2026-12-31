@@ -44,13 +44,14 @@ export const disputes = [
 ] as const
 
 export const disputeText = {
-  officer: local('巡邏警察', '巡逻警察', 'patrol officer', '巡回警官'),
+  director: local('女主任', '女主任', 'Director', '女性主任'),
+  suit: local('黑衣人', '黑衣人', 'Man in black', '黒服の男'),
   mediate: local('勸架', '劝架', 'mediate', '仲裁'),
   help: local('同學，別吵了！', '同学，别吵了！', 'Hey, stop arguing!', '君たち、ケンカはやめて！'),
-  call: local('警察，這邊！', '警察，这边！', 'Officer, over here!', '警官さん、こっち！'),
-  stop: local('兩位退一步，先別動手。', '你们退一步，先别动手。', "Step back. Don't fight.", '二人とも下がって、手を出さないで。'),
-  ask: local('一個一個說，有紀錄嗎？', '一个一个说，有记录吗？', 'One at a time. Any proof?', '一人ずつ。記録はある？'),
+  call: local('主任來了！還帶了一群黑衣人！', '主任来了！还带了一群黑衣人！', 'The director’s here with her entourage!', '主任だ！黒服の人たちも来た！'),
+  stop: local('兩位同學，先停一下！', '两位同学，先停一下！', 'You two, hold on a second!', '二人とも、ちょっと待って！'),
+  ask: local('一次一個說，手機拿給我看。', '一个一个说，手机给我看看。', 'One at a time. Show me your phone.', '一人ずつ話して。スマホを見せて。'),
   thanks: local('謝謝你勸我們，我先聽他說。', '谢谢你劝我们，我先听他说。', "Thanks. I'll hear them out.", 'ありがとう。まず話を聞く。'),
-  clear: local('好，說開就好，別擋住路喔。', '好，说开就好，别挡路啊。', 'Good, talk it out. Keep the path clear.', 'よし、話せば解決。道を空けてね。'),
+  clear: local('誤會解開了，快去上課！', '误会解开了，快去上课！', 'Glad we cleared that up. Off to class!', '誤解が解けたね。早く授業に行って！'),
   warn: local('同學，別動手！', '同学，别动手！', "Hey, don't get physical!", '君たち、手を出さないで！'),
 } as const

@@ -6,7 +6,7 @@ import type { Obstacle } from './geometry'
 import type { CampusRole, CampusPose } from './crowdActor'
 import { campusChat, campusItemHit, campusReply, campusText, type CampusIdentity } from './crowdLines'
 import { campusMoment, type CampusMomentScript } from './campusMoments'
-import { CampusDisputes, OFFICER_ID } from './campusDisputes'
+import { CampusDisputes, DIRECTOR_ID, SUIT_COUNT } from './campusDisputes'
 import { bearing, deltaAngle, dist, nearestStop, Pavement, route, stops, trackPath, zone, type Stop } from './crowdNav'
 
 // 每列是一群人的日常目的地，不是要依序播放的一段動畫。起始地、腳程、停留與交談各自不同。
@@ -226,7 +226,7 @@ export class CrowdSim {
       }
     }
     // 在舞台前等人、排練的同學沿鋪面來回，留出南側單車通道。
-    for (const [x, z, other, yaw] of [[86.3,0,80.6,1.45], [88.25,0,93.4,-1.5], [90.55,.65,83.6,-1.9]]) {
+    for (const [x, z, other, yaw] of [[86.3,0,80.6,1.45], [88.25,0,93.4,-1.5], [91.55,-.08,83.6,-1.9]]) {
       const w = this.add('student', ['stage'], {x,z}, 1.23)
       w.circuit = [{x,z}, {x:other,z}]
       w.yaw = yaw
@@ -235,7 +235,8 @@ export class CrowdSim {
       w.snapshot()
     }
     this.disputes = new CampusDisputes(this.people, this.pavement,
-      new Walker(OFFICER_ID, 'teacher', [], 1.72, stops.stage), () => this.random())
+      Array.from({length:SUIT_COUNT + 1}, (_,i) => new Walker(DIRECTOR_ID+i, 'teacher', [], 1.72, stops.stage)),
+      () => this.random())
   }
   private add(role: CampusRole, plan: Stop[], p: Vec2, speed: number) {
     const w = new Walker(this.people.length, role, plan, speed, p)
@@ -450,9 +451,9 @@ export class CrowdSim {
   }
   private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge', charged = false) {
     if (this.disputes.involved(w)) {
-      if (reason === 'bump' && w === this.disputes.officer) return
+      if (reason === 'bump' && this.disputes.isCrew(w)) return
       this.disputes.interrupt(w, reason === 'hit', viewer)
-      if (w === this.disputes.officer) return
+      if (this.disputes.isCrew(w)) return
     }
     this.part(w)
     this.cancelMoment(w)
@@ -498,7 +499,7 @@ export class CrowdSim {
   hitByItem(w: Walker, viewer: Witness): void {
     if (!this.people.includes(w)) return
     this.provoke(w, viewer, 'hit', true)
-    if (w !== this.disputes.officer) w.text = campusItemHit(w.id)
+    if (!this.disputes.isCrew(w)) w.text = campusItemHit(w.id)
   }
   private shift(w: Walker, heading: number, distance: number) {
     const p = { x: w.pos.x + Math.sin(heading)*distance, z: w.pos.z + Math.cos(heading)*distance }
@@ -584,7 +585,7 @@ export class CrowdSim {
     this.alarmAt = this.time
     for (const w of this.people)
       if (!w.seated && dist(w.pos, source) < 13 && this.pavement.sight(w.pos, source)) {
-        if (w === this.disputes.officer) continue
+        if (this.disputes.isCrew(w)) continue
         this.disputes.interrupt(w, false, source)
         this.part(w)
         w.conflict = null
@@ -780,7 +781,8 @@ export class CrowdSim {
     for (const other of this.people)
       if (other !== w && Math.abs(other.pos.x - p.x) < 2.5 && Math.abs(other.pos.z - p.z) < 2.5 && Math.abs(w.y - other.y) < 1.1) {
         close.push(other)
-        avoid(other.pos, false)
+        // 同行者依照各自的隊形停點前進，仍用下方圓柱掃掠避免互穿。
+        if (!goal || !this.disputes.involved(other)) avoid(other.pos, false)
       }
     if (d < 2.7 && Math.abs(viewer.y - w.y) < 1.3) avoid(viewer, true)
     if (w.yieldUntil > this.time) w.text = campusText('sorry')
@@ -793,7 +795,7 @@ export class CrowdSim {
       w.pose = 'idle'
       return
     }
-    const step = w.speed * STEP
+    const step = goal ? Math.min(dist(p, goal), w.speed * STEP) : w.speed * STEP
     const pass = (candidate: Vec2, o: Vec2, limit: number) => {
       const nd = (candidate.x - o.x) ** 2 + (candidate.z - o.z) ** 2
       return nd >= limit * limit || nd > (p.x - o.x) ** 2 + (p.z - o.z) ** 2

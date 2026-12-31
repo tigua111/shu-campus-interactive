@@ -3,8 +3,10 @@ import { walkHeight, type Vec2 } from './data'
 import type { Walker, Witness } from './crowdSim'
 import { disputes, disputeText as line } from './disputeLines'
 
-export const OFFICER_ID = -37
-export type Phase = 'argument' | 'called' | 'police' | 'peace' | 'warning' | 'return'
+export const DIRECTOR_ID = 1010
+export const SUIT_COUNT = 6
+interface CrewRoute { from: Vec2; stop: Vec2; floor: number }
+export type Phase = 'argument' | 'called' | 'meeting' | 'peace' | 'warning' | 'return'
 interface Case {
   first: Walker
   second: Walker
@@ -15,7 +17,7 @@ interface Case {
   script: typeof disputes[number]
   serious: boolean
   helped: boolean
-  patrol?: { from: Vec2; stop: Vec2 }
+  arrival?: CrewRoute[]
 }
 const offset = (p: Vec2, yaw: number, d: number) => ({x: p.x + d * Math.sin(yaw), z: p.z + d * Math.cos(yaw)})
 
@@ -24,10 +26,12 @@ export class CampusDisputes {
   current: Case | null = null
   private next = 6
   private lastTopic = -1
-  private previousPolice = false
+  private previousVisit = false
   private now = 0
   private readonly cast = new Set<Walker>()
-  constructor(private people: Walker[], private pavement: Pavement, readonly officer: Walker, private random: () => number) {}
+  constructor(private people: Walker[], private pavement: Pavement, readonly crew: readonly Walker[], private random: () => number) {}
+  get director() { return this.crew[0] }
+  isCrew(w: Walker) { return this.crew[w.id - DIRECTOR_ID] === w }
   involved(w: Walker) { return this.cast.has(w) }
   canMediate(w: Walker) {
     const c = this.current
@@ -54,14 +58,16 @@ export class CampusDisputes {
     w.challengeAt = this.now + 15
   }
   private disperse(c: Case) {
-    for (const w of this.cast) if (w !== this.officer) this.release(w)
-    if (c.patrol) this.change(c, 'return')
+    for (const w of this.cast) if (!this.isCrew(w)) this.release(w)
+    if (c.arrival) this.change(c, 'return')
     else this.finish()
   }
   private finish() {
     for (const w of this.cast) this.release(w)
-    const i = this.people.indexOf(this.officer)
-    if (i >= 0) this.people.splice(i, 1)
+    for (const member of this.crew) {
+      const i = this.people.indexOf(member)
+      if (i >= 0) this.people.splice(i, 1)
+    }
     this.current = null
     this.next = this.now + 22 + this.random() * 20
   }
@@ -69,15 +75,15 @@ export class CampusDisputes {
   interrupt(w: Walker, hit: boolean, v: Vec2) {
     const c = this.current
     if (!c || !this.involved(w)) return
-    if (w !== this.officer) this.release(w)
-    if (w !== this.officer && w !== c.first && w !== c.second) {
+    if (!this.isCrew(w)) this.release(w)
+    if (!this.isCrew(w) && w !== c.first && w !== c.second) {
       c.witnesses = c.witnesses.filter(o => o !== w)
       return
     }
     if (hit && c.phase !== 'return') {
-      if (!c.patrol) this.dispatch(c, v)
-      if (c.patrol) {
-        for (const o of this.cast) if (o !== this.officer) this.release(o)
+      if (!c.arrival) this.dispatch(c, v)
+      if (c.arrival) {
+        for (const o of this.cast) if (!this.isCrew(o)) this.release(o)
         this.change(c, 'warning')
         return
       }
@@ -110,44 +116,65 @@ export class CampusDisputes {
     this.lastTopic = initial ? Math.floor(this.random() * disputes.length) :
       (this.lastTopic + 1 + Math.floor(this.random() * (disputes.length - 1))) % disputes.length
     this.current = { first, second, witnesses, center, since: this.now, phase: 'argument', helped: false,
-      serious: initial || (!this.previousPolice && this.random() < .72), script: disputes[this.lastTopic] }
-    this.previousPolice = false
+      serious: initial || (!this.previousVisit && this.random() < .72), script: disputes[this.lastTopic] }
+    this.previousVisit = false
     for (const w of [first, second, ...witnesses]) this.cast.add(w)
   }
+  // 每支縱隊裡前面的人走到最內側。避開台階、上下層、欄杆和在場的人。
   private dispatch(c: Case, viewer: Vec2) {
-    // Approach from the far side of the pair, then retrace a clear strip of real pavement.
     const along = bearing(c.first.pos, c.second.pos), y = c.first.y
     const side = Math.sin(bearing(c.center, viewer) - along) > 0 ? -1 : 1
     const stage = c.first.circuit && c.second.circuit
-    for (const sign of [side, -side]) {
-      const stop = offset(c.center, along + sign * Math.PI / 2, stage ? .88 : 1.38)
-      if (!this.pavement.canStep(stop, y) || !this.pavement.reachable(stop, c.center, y) || dist(viewer, stop) < .95) continue
-      if (this.people.some(w => Math.abs(w.y-y) < .9 && dist(w.pos, stop) < .88)) continue
-      for (const bend of [Math.PI, 0, sign*.44, Math.PI-sign*.44, sign*1.1, Math.PI-sign*1.1, sign*Math.PI/2]) {
-        const heading = along + bend
-        let length = 0, floor = walkHeight(stop.x, stop.z, y)
-        for (let i = 1; i <= 48; i++) {
-          const p = offset(stop, heading, i*.25)
-          if (!this.pavement.canStep(p, floor) || dist(viewer, p) < .9) break
-          floor = walkHeight(p.x, p.z, floor)
-          if (Math.abs(floor - y) > 1.2) break
-          length = i*.25
+    const clear = (p: Vec2, radius: number) => dist(viewer,p) > .9 &&
+      !this.people.some(w => Math.abs(w.y-y) < .9 && dist(w.pos,p) < radius)
+    for (const sign of [side,-side]) {
+      const origin = offset(c.center, along + sign * Math.PI/2, stage ? .99 : 1.46)
+      if (!clear(origin,.81) || !this.pavement.canStep(origin,y) || !this.pavement.reachable(origin,c.center,y)) continue
+      const lanes: CrewRoute[][] = []
+      for (const direction of [-1,1]) {
+        const count = direction < 0 ? 4 : 3
+        for (const bend of [0,.33,.68,1.04]) {
+          const heading = along + (direction < 0 ? Math.PI : 0) + sign*direction*bend
+          let floor = walkHeight(origin.x,origin.z,y), length = 0
+          const heights: number[] = [floor]
+          for (let i=1; i<=48; i++) {
+            const p = offset(origin,heading,i*.25)
+            if ((p.x>84 && p.x<93 && p.z>1.15 && p.z<3.5) || dist(viewer,p)<.85 || !this.pavement.canStep(p,floor)) break
+            floor = walkHeight(p.x,p.z,floor)
+            if (Math.abs(floor-y)>1.2) break
+            heights.push(floor)
+            length = i
+          }
+          // 先確認整隊起點與停點才加入碰撞及繪製，窄巷不會冒出半隊。
+          const lane: CrewRoute[] = []
+          for (let i=0; i<count; i++) {
+            const rank = i + (direction > 0 ? 1 : 0)
+            const stop = offset(origin,heading,rank*.95)
+            const step = length - (count-1-i)*4
+            if (step < 21 || !clear(stop,.8)) break
+            const from = offset(origin,heading,step*.25)
+            if (!clear(from,.8) || !this.pavement.reachable(origin,from,y)) break
+            lane.push({from,stop,floor:heights[step]})
+          }
+          if (lane.length === count) { lanes.push(lane); break }
         }
-        if (length < 6) continue
-        const from = offset(stop, heading, length)
-        if (!this.pavement.reachable(stop, from, y) || this.people.some(w => dist(w.pos, from) < 1)) continue
-        c.patrol = {from, stop}
-        const o = this.officer
-        Object.assign(o.pos, from)
-        o.y = walkHeight(from.x, from.z, y)
-        o.yaw = bearing(from, stop)
-        o.gaze = o.distance = o.speed = o.stalled = 0
-        o.snapshot()
-        this.people.push(o)
-        this.cast.add(o)
-        this.previousPolice = true
-        return
       }
+      if (lanes.length !== 2) continue
+      const routes = lanes.flat()
+      if (routes.some((r,i)=>routes.slice(0,i).some(q=>dist(r.stop,q.stop)<.8 || dist(r.from,q.from)<.8))) continue
+      c.arrival = routes
+      this.crew.forEach((w,i) => {
+        const r = routes[i]
+        Object.assign(w.pos,r.from)
+        w.y = r.floor
+        w.yaw = bearing(r.from,r.stop)
+        w.gaze = w.distance = w.speed = w.stalled = w.gestureProgress = 0
+        w.snapshot()
+        this.people.push(w)
+        this.cast.add(w)
+      })
+      this.previousVisit = true
+      return
     }
   }
   tick(time: number, v: Witness, enabled: boolean) {
@@ -158,31 +185,41 @@ export class CampusDisputes {
     const age = time - c.since
     if (c.phase === 'argument' && age >= 8.7) {
       if (c.serious) this.dispatch(c, v)
-      this.change(c, c.patrol ? 'called' : 'peace')
+      this.change(c, c.arrival ? 'called' : 'peace')
     } else if (c.phase === 'called') {
-      if (dist(this.officer.pos, c.patrol!.stop) < .3) this.change(c, 'police')
+      if (dist(this.director.pos, c.arrival![0].stop) < .13) this.change(c, 'meeting')
       else if (age > 8) this.change(c, 'peace')
-    } else if ((c.phase === 'police' && age > 14.5) || (c.phase === 'peace' && age > 9) || (c.phase === 'warning' && age > 7)) {
+    } else if ((c.phase === 'meeting' && age > 14.5) || (c.phase === 'peace' && age > 9) || (c.phase === 'warning' && age > 7)) {
       this.disperse(c)
-    } else if (c.phase === 'return' && (dist(this.officer.pos, c.patrol!.from) < .5 || age > 13)) this.finish()
+    } else if (c.phase === 'return' && (this.crew.every((w,i) => dist(w.pos,c.arrival![i].from)<.45) || age > 13)) this.finish()
   }
   play(w: Walker, v: Witness, dt: number, move: (goal: Vec2, speed: number) => void) {
     const c = this.current!, age = this.now - c.since
-    const {first:a, second:b, script:s, witnesses, center, phase, patrol} = c
-    const police = w === this.officer
+    const {first:a, second:b, script:s, witnesses, center, phase, arrival} = c
+    const lead = w === this.director
+    const route = arrival?.[w.id - DIRECTOR_ID]
     w.text = ''
     w.gaze = 0
-    if (police && patrol) {
-      if (phase === 'return') { move(patrol.from, 1.72); return }
-      if (dist(w.pos, patrol.stop) > .28 && phase !== 'police') {
-        move(patrol.stop, 3.45)
-        if (phase === 'warning') w.text = line.warn
-        else if (phase === 'called' && age > 2) w.text = line.stop
+    if (route) {
+      const returning = phase === 'return'
+      const goal = returning ? route.from : route.stop
+      if (dist(w.pos,goal) > (returning ? .4 : .11)) {
+        move(goal, returning ? 1.9 : 3.45)
+        if (lead && phase === 'warning') w.text = line.warn
+        else if (lead && phase === 'called' && age > 2) w.text = line.stop
+        return
+      }
+      if (!lead || returning) {
+        w.speed = 0
+        const look = phase === 'warning' ? v : center
+        w.yaw += Math.max(-5*dt,Math.min(5*dt,deltaAngle(bearing(w.pos,look)-w.yaw)))
+        w.pose = !returning && (phase === 'warning' || (phase === 'meeting' && age < 2.6 && (w.id === DIRECTOR_ID+2 || w.id === DIRECTOR_ID+5))) ? 'guard' : 'idle'
+        w.gaze = Math.sin(this.now*1.3+w.id)*.16
         return
       }
     }
     w.speed = 0
-    const target = phase === 'warning' ? v : phase === 'police' && age < 5.6 && !police ? this.officer.pos :
+    const target = phase === 'warning' ? v : phase === 'meeting' && age < 5.6 && !lead ? this.director.pos :
       phase === 'peace' && c.helped && age < 2.6 && w === a ? v : w === a ? b.pos : w === b ? a.pos : center
     w.yaw += Math.max(-5*dt, Math.min(5*dt, deltaAngle(bearing(w.pos, target) - w.yaw)))
     w.pose = 'listen'
@@ -199,15 +236,15 @@ export class CampusDisputes {
       } else if (w === witnesses[0] && age > 5.8) w.pose = 'phone'
       return
     }
-    const settled = phase === 'police' ? age - 5.6 : age - 2.6
+    const settled = phase === 'meeting' ? age - 5.6 : age - 2.6
     if (settled < 0) {
-      if (police && phase === 'police') {
+      if (lead && phase === 'meeting') {
         w.pose = age < 2.8 ? 'guard' : 'talk'; w.text = age < 2.8 ? line.stop : line.ask
       } else if (phase === 'peace' && (c.helped ? w === a : w === witnesses[0])) {
         w.pose = 'wave'; w.text = c.helped ? line.thanks : line.help
       }
     } else if (settled < 3 && w === b) { w.pose = 'phone'; w.text = s.clarify }
     else if (settled >= 3 && settled < 6.1 && w === a) { w.pose = 'talk'; w.text = s.apology }
-    else if (settled >= 6.1 && police) { w.pose = 'wave'; w.text = line.clear }
+    else if (settled >= 6.1 && lead) { w.pose = 'wave'; w.text = line.clear }
   }
 }

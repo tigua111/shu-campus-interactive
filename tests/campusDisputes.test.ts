@@ -11,16 +11,16 @@ function stage() {
   const go = (seconds:number, enabled = true) => {
     for (let i = 0; i < Math.ceil(seconds / STEP); i++) sim.tick(viewer, enabled)
   }
-  return {ds, sim, go, viewer, officer:ds.officer}
+  return {ds, sim, go, viewer, director:ds.director}
 }
 
-describe('口角、目擊者和巡警', () => {
+describe('口角、目擊者和主任與黑衣人', () => {
   it('五種不同的爭執都有來回對話、澄清和道歉', () => {
     expect(new Set(disputes.map(s=>s.topic)).size).toBeGreaterThanOrEqual(5)
     for (const s of disputes) expect(new Set([s.accuse,s.defend,s.escalate,s.clarify,s.apology]).size).toBe(5)
   })
-  it('只在可互動且同層可見時觸發；警察跑來調解、離開，當事人恢復活動', () => {
-    const {ds,sim,go,officer,viewer} = stage()
+  it('只在可互動且同層可見時觸發；主任和黑衣人跑來調解、離開，當事人恢復活動', () => {
+    const {ds,sim,go,director,viewer} = stage()
     const count = sim.people.length
     go(6.2,false)
     expect(ds.current).toBeNull()
@@ -42,19 +42,27 @@ describe('口角、目擊者和巡警', () => {
     expect(c.first.rest).toBe(rest)
     go(5.7)
     expect(c.phase).toBe('called')
-    expect(sim.people).toHaveLength(count + 1)
+    expect(sim.people).toHaveLength(count + 7)
+    expect(ds.crew).toHaveLength(7)
+    expect(new Set(ds.crew.map(w=>w.id)).size).toBe(7)
+    expect(ds.crew.every(w=>ds.involved(w))).toBe(true)
     expect(c.witnesses[0].text).toBe(disputeText.call)
-    const from = {...officer.pos}
+    const from = {...director.pos}
     go(1.1)
-    expect(officer.pose).toBe('jog')
-    expect(dist(from,officer.pos)).toBeGreaterThan(1)
+    expect(director.pose).toBe('jog')
+    expect(dist(from,director.pos)).toBeGreaterThan(1)
     for (let i=0;i<120 && c.phase==='called';i++) go(STEP)
-    expect(c.phase).toBe('police')
-    expect(officer.text).toBe(disputeText.stop)
-    expect(officer.pose).toBe('guard')
-    expect(dist(officer.pos,c.patrol!.stop)).toBeLessThan(.3)
-    expect(officer.pos.z).toBeLessThan(1.15)
+    expect(c.phase).toBe('meeting')
+    expect(director.text).toBe(disputeText.stop)
+    expect(director.pose).toBe('guard')
+    expect(dist(director.pos,c.arrival![0].stop)).toBeLessThan(.3)
+    expect(director.pos.z).toBeLessThan(1.15)
     go(6)
+    ds.crew.forEach((w,i)=>{
+      expect(dist(w.pos,c.arrival![i].stop)).toBeLessThan(.2)
+      expect(w.pos.z).toBeLessThan(1.15)
+      for(const other of ds.crew.slice(i+1)) expect(dist(w.pos,other.pos)).toBeGreaterThan(.735)
+    })
     expect(c.second.text).toBe(c.script.clarify)
     go(3.5)
     expect(c.first.text).toBe(c.script.apology)
@@ -64,12 +72,13 @@ describe('口角、目擊者和巡警', () => {
     go(13)
     expect(ds.current).toBeNull()
     expect(sim.people).toHaveLength(count)
-    expect(sim.people).not.toContain(officer)
+    expect(sim.people).not.toContain(director)
+    expect(ds.crew.some(w=>sim.people.includes(w)||ds.involved(w))).toBe(false)
     expect(c.first.distance).toBeGreaterThan(1)
     expect(c.second.distance).toBeGreaterThan(1)
   })
-  it('不能跨層、穿牆或遠距勸架，靠近任一方可以立即和解，不派警察', () => {
-    const {ds,sim,go,viewer,officer} = stage()
+  it('不能跨層、穿牆或遠距勸架，靠近任一方可以立即和解，不派主任和黑衣人', () => {
+    const {ds,sim,go,viewer,director} = stage()
     go(7)
     const c = ds.current!
     const v = {...viewer, x:c.second.pos.x, z:c.second.pos.z-2, y:c.second.y}
@@ -83,12 +92,13 @@ describe('口角、目擊者和巡警', () => {
     expect(c.first.text).toBe(disputeText.thanks)
     expect(sim.greet(c.first,v)).toBe(false)
     go(10)
-    expect(c.patrol).toBeUndefined()
+    expect(c.arrival).toBeUndefined()
     expect(ds.current).toBeNull()
-    expect(sim.people).not.toContain(officer)
+    expect(sim.people).not.toContain(director)
+    expect(ds.crew.some(w=>sim.people.includes(w)||ds.involved(w))).toBe(false)
   })
-  it('巡警趕來途中仍能勸架，不會派出第二人或覆蓋道謝', () => {
-    const {ds,sim,go,viewer,officer} = stage()
+  it('主任與黑衣人趕來途中仍能勸架，不會重複派人或覆蓋道謝', () => {
+    const {ds,sim,go,viewer,director} = stage()
     go(15.5)
     const c = ds.current!
     expect(c.phase).toBe('called')
@@ -96,10 +106,11 @@ describe('口角、目擊者和巡警', () => {
     go(.4)
     expect(c.first.text).toBe(disputeText.thanks)
     expect(c.phase).toBe('peace')
-    expect(sim.people.filter(w=>w===officer)).toHaveLength(1)
+    expect(sim.people.filter(w=>w===director)).toHaveLength(1)
     go(23)
     expect(ds.current).toBeNull()
-    expect(sim.people).not.toContain(officer)
+    expect(sim.people).not.toContain(director)
+    expect(ds.crew.some(w=>sim.people.includes(w)||ds.involved(w))).toBe(false)
   })
   it('一般路上的同學也能起爭執，事件後仍走原有路線', () => {
     const {ds,sim} = stage()
@@ -121,8 +132,8 @@ describe('口角、目擊者和巡警', () => {
     expect(a.path).toBe(path)
     expect(a.targetIndex).toBe(index)
   })
-  it('物品擊中時保留原有受擊和道歉，不會卡住警察或其他人', () => {
-    const {ds,sim,go,viewer,officer} = stage()
+  it('物品擊中時保留原有受擊和道歉，不會卡住主任和黑衣人或其他人', () => {
+    const {ds,sim,go,viewer,director} = stage()
     go(7)
     const c=ds.current!
     sim.hitByItem(c.first,viewer)
@@ -131,20 +142,38 @@ describe('口角、目擊者和巡警', () => {
     expect(c.phase).toBe('warning')
     expect(sim.greet(c.first,{...viewer,x:c.first.pos.x,z:c.first.pos.z-1,y:c.first.y})).toBe(true)
     go(1)
-    expect(officer.text).toBe(disputeText.warn)
+    expect(director.text).toBe(disputeText.warn)
     go(21)
     expect(ds.current).toBeNull()
-    expect(sim.people).not.toContain(officer)
+    expect(sim.people).not.toContain(director)
+    expect(ds.crew.some(w=>sim.people.includes(w)||ds.involved(w))).toBe(false)
   })
-  it('沒有可走的巡邏路線時不穿牆，兩人自行澄清', () => {
-    const {ds,sim,go,officer} = stage()
+  it('黑衣人被丟擲的物品擊中時，由主任出聲制止，全隊只出現一次', () => {
+    const {ds,sim,go,viewer,director} = stage()
+    const count = sim.people.length
+    go(19)
+    expect(ds.current?.phase).toBe('meeting')
+    sim.hitByItem(ds.crew[4],viewer)
+    go(.3)
+    expect(ds.current?.phase).toBe('warning')
+    expect(director.text).toBe(disputeText.warn)
+    expect(ds.crew.slice(1).every(w=>!w.text && ds.involved(w))).toBe(true)
+    expect(sim.people).toHaveLength(count+7)
+    go(21)
+    expect(ds.current).toBeNull()
+    expect(sim.people).toHaveLength(count)
+    expect(ds.crew.some(w=>sim.people.includes(w)||ds.involved(w))).toBe(false)
+  })
+  it('沒有可走的進場路線時不穿牆，兩人自行澄清', () => {
+    const {ds,sim,go,director} = stage()
     go(7)
     const c=ds.current!
     const block = vi.spyOn(sim.pavement,'canStep').mockReturnValue(false)
     go(8)
     block.mockRestore()
     expect(c.phase).toBe('peace')
-    expect(sim.people).not.toContain(officer)
+    expect(sim.people).not.toContain(director)
+    expect(ds.crew.some(w=>sim.people.includes(w)||ds.involved(w))).toBe(false)
     go(10)
     expect(ds.current).toBeNull()
   })

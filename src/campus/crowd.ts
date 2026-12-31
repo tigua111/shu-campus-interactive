@@ -14,8 +14,8 @@ import { frameLocal, GATE_UF } from './data'
 import { pathAt } from './geometry'
 import { makeCrowdActor, PLAYER_EYE_HEIGHT, type CampusRole } from './crowdActor'
 import { CrowdSim, STEP, type Walker, type Witness } from './crowdSim'
-import { makePatrolOfficer } from './patrolOfficer'
-import { OFFICER_ID } from './campusDisputes'
+import { makeDirector, makeBlackSuit } from './directorCrew'
+import { DIRECTOR_ID, SUIT_COUNT } from './campusDisputes'
 import { disputeText } from './disputeLines'
 import { bearing, deltaAngle, dist } from './crowdNav'
 import { campusText } from './crowdLines'
@@ -112,7 +112,8 @@ class CrowdRenderer {
     for (const w of people) {
       let actor = this.actors.get(w.id)
       if (!actor) {
-        actor = w.id === OFFICER_ID ? makePatrolOfficer() : makeCrowdActor(w.id, w.role)
+        const index = w.id - DIRECTOR_ID - 1
+        actor = w.id === DIRECTOR_ID ? makeDirector() : index >= 0 && index < SUIT_COUNT ? makeBlackSuit(index) : makeCrowdActor(w.id, w.role)
         this.actors.set(w.id, actor)
         for (let i = 0; i < 5; i++) actor.animate(w.pose, time, w.speed, w.distance, w.gaze, 0.1, w.gestureProgress)
       }
@@ -520,7 +521,7 @@ export class CampusCrowd {
       y = (0.5 - 0.5 * p.y) * innerHeight
     this.bubble.hidden = false
     this.bubble.classList.toggle('upset', !!w.conflict || this.sim.disputes.canMediate(w))
-    const name = w.id === OFFICER_ID ? disputeText.officer : roleName(w.role)
+    const name = w.id === DIRECTOR_ID ? disputeText.director : this.sim.disputes.isCrew(w) ? disputeText.suit : roleName(w.role)
     if (this.speaker.textContent !== name) this.speaker.textContent = name
     if (this.line.textContent !== w.text) this.line.textContent = w.text
     // 對話太近時仍留在可讀範圍，手機不讓氣泡超出畫面。
