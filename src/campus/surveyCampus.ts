@@ -1,3 +1,6 @@
+import { finishShewoArcade } from './shewoArcade'
+import { finishPlazaTiles } from './plazaTiles'
+import { finishTerraceFix } from './terraceFix'
 import { finishEastRepairs } from './eastRepairs'
 import { closeHall, closeReturns } from './surveyJoints'
 import { finishYard } from './yardRepairs'
@@ -227,6 +230,11 @@ export async function installSurvey(world: CampusWorld, mobile = false) {
     finishSite(world.scene,rails)
   }
   if (status.court) finishYard(world,rails)
+  if (status.court) finishShewoArcade(world.scene,rails)
+  if (status.west && status.court) {
+    finishPlazaTiles(world.scene)
+    finishTerraceFix(world.scene,rails)
+  }
   if (status.east) closeHall(world.scene,rails)
   if (status.east) rails.push(...audRails)
   for (const key of Object.keys(surveyRails) as Key[]) if (status[key]) rails.push(...surveyRails[key])

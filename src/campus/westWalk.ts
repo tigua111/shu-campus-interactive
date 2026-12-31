@@ -1,3 +1,4 @@
+import { terraceFloor } from './terraceFix'
 import { liftFloor } from './campusLifts'
 import { siteFloor } from './siteWalk'
 import { adminFloor } from './adminAccess'
@@ -32,6 +33,8 @@ export function inWest(x:number,z:number,feet?:number) {
 }
 export function floorAt(x:number,z:number,feet?:number):number|undefined {
   if (!inWest(x,z,feet)) return undefined
+  const canopy = terraceFloor(x,z)
+  if (canopy !== undefined) return canopy
   const yard=siteFloor(x,z)
   if(yard!==undefined) return yard
   const station = liftFloor(x,z,feet)
@@ -64,6 +67,11 @@ export function inReplacement(x:number,z:number) {
   return westEnabled && x>-181 && x<-36 && z>-110 && z<69 && (x>-163||z<41) && (x<-47||z>-28)
 }
 export function underlay(x:number,z:number,base:number) {
+  // The low resolution soil has vertices on both sides of the survey cut.
+  // Lower those shared edge vertices only under the new paving.
+  if (westEnabled && x>=-49 && x<=-43 && z>=-50 && z<=-23) return Math.min(base,22.17)
+  // The two wall cells under the noticeboard have no surveyed walk height.
+  if (westEnabled && x>=-42 && x<=-39 && z>=-24.3 && z<=-23.4) return Math.min(base,22.21)
   if (!inReplacement(x,z)) return base
   const a=x+172, b=z-40
   if ((a+6.7)*.75-(b+1.4)*.66<-.2 && a<2) return base

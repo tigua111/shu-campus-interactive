@@ -1,3 +1,4 @@
+import { terraceFloor } from './terraceFix'
 import { entryFloor } from './eastRepairs'
 import { floorAt, inWest, westEnabled } from './westWalk'
 import { slidePlaza } from './plazaWalk'
@@ -160,6 +161,7 @@ const PATH_BOXES = PATHS.map(p => ({ p, box: boxOf(p.pts) }))
 /** 位於鋪面區域或步道範圍內（不考慮建物） */
 function onEntry(p:Vec2) { return westEnabled && entryFloor(p.x,p.z)!==undefined }
 export function onPaved(p: Vec2): boolean {
+  if (westEnabled && terraceFloor(p.x,p.z) !== undefined) return true
   if (onEntry(p)) return true
   if (inWest(p.x,p.z)) return floorAt(p.x,p.z) !== undefined
   // 大禮堂樓梯、2F 平台與天橋（高度由 walkHeight 處理）

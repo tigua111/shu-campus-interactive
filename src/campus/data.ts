@@ -1,3 +1,4 @@
+import { terraceFloor } from './terraceFix'
 import { entryFloor } from './eastRepairs'
 import { northFloor } from './audSteps'
 import { landingHeight, layout, routes, streetIndex, streetsForMap } from './managementWay'
@@ -924,6 +925,16 @@ function originalTerrain(x: number, z: number): number {
   const t = smoothstep(0, FLAT_MARGIN, d)
   return SPORTS_Y * (1 - t) + h * t
 }
+// Use the same profile for the mesh, pedestrians and player at the survey seam.
+export const plazaTileOutline: Vec2[] = [[-48.3,-23.2],[-48.25,-31],[-48.1,-40.8],[-47.65,-44.8],[-46.53,-49.1],[-43.75,-49.75],[-41,-41],[-36,-36],[-32,-32],[-32.5,-28.4],[-35,-27.9],[-36.3,-23.55]].map(([x,z])=>({x,z}))
+export function plazaTileHeight(x:number,z:number) {
+  const t=smoothstep(43,47.6,-x)
+  const edge=22.357+.112*smoothstep(-44,-37,z)
+  // The noticeboard path is lower than the courtyard. Grade down to it
+  // before reaching the surveyed path instead of creating a vertical step.
+  const drop=(.25*smoothstep(-30,-25.5,z)+.22*smoothstep(-26.5,-23.6,z))*smoothstep(35,37,-x)
+  return (terrainBaseHeight(x,z)+.10-drop)*(1-t)+edge*t
+}
 /** 步行地面高程（公尺，海拔）：一樓地形＋二樓平台／圓環階梯 */
 export function groundHeight(x: number, z: number): number {
   return floorAt(x,z) ?? audFloor(x,z) ?? deckHeight(x, z, terrainBaseHeight(x, z))
@@ -1134,6 +1145,14 @@ function partHeight(s: StairPart, x: number, z: number): number {
  * 天橋下的通道有上下兩層，cur（目前站立高度）較接近哪一層就站在哪一層；未給 cur 時取地面層。
  */
 export function walkHeight(x: number, z: number, cur?: number): number {
+  if (westEnabled) {
+    const deck = terraceFloor(x,z)
+    if (deck !== undefined) return deck
+    if (x>=-48.3 && x<=-32 && z>=-49.75 && z<=-23.2 && inPolyXZ(x,z,plazaTileOutline)) {
+      // The adjacent radial brickwork can be higher than the tapered last row.
+      return Math.max(plazaTileHeight(x,z),floorAt(x,z,cur) ?? -Infinity)
+    }
+  }
   if (westEnabled && x>269 && x<286) {
     const entry=entryFloor(x,z)
     if (entry!==undefined) return entry

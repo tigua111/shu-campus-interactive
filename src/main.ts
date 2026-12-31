@@ -10,6 +10,7 @@ import { Explorer, type Mode } from './campus/explorer'
 import { insideSolid, isWalkable, onOpenGround, onPaved } from './campus/geometry'
 import { mobileCuller } from './campus/mobileCull'
 import { installSurvey } from './campus/surveyCampus'
+import { installPostOffice } from './campus/postOffice'
 import { CampusWorld } from './campus/world'
 import { CinemaTour, type CineExit } from './campus/cinemaTour'
 import { ANGLES, SHOTS, TIMELINE_KEY } from './campus/cinema'
@@ -87,6 +88,7 @@ async function boot(): Promise<void> {
   const sky = coarse ? world.scene.children.find(o => o instanceof THREE.Mesh && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius >= 1000) : undefined
   const mobileCull = coarse ? mobileCuller(world.scene) : null
   const batches = coarse ? mobileBatches(world.scene) : null
+  const updatePost = world.scene.userData.survey?.west ? installPostOffice(world.scene) : undefined
   const walkingFog = new THREE.Fog(0xcbdce6, 76, 142)
   const wideFog = world.scene.fog
   // 陰影貼圖：手機減半；選 2K／4K 畫質時加倍，近看陰影邊緣才不會鋸齒
@@ -515,6 +517,7 @@ async function boot(): Promise<void> {
     crowd.update(dt, walking,
       interrupted() || document.hidden || !!visits?.inside || (phone.open && !phone.takingPhoto))
     carry?.update(dt, walking, suspended)
+    updatePost?.(explorer.camera.position)
     if (mobileCull) {
       const walking = explorer.mode === 'walk' && !cine.active
       const cam = explorer.camera

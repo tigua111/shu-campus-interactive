@@ -28,6 +28,23 @@ export function atTeaBar(u: number, v: number, floor: number, yaw: number): bool
 // A small body radius leaves the narrowest checkout aisle passable, unlike the outdoor camera radius.
 type Rect = readonly [number, number, number, number]
 const body = 0.235
+export const POST = { center: -7.45, left: -9.28, right: -5.62, glass: 1.03, leaf: .87, counter: -1.24 } as const
+
+// Door travel is tied to approach distance so that even a sprint or a slow frame
+// cannot outrun the panels. A visitor in the threshold always has a clear path.
+export function postSlide(u: number, v: number) {
+  const t = Math.max(0, Math.min(1, (1.7 - Math.max(Math.abs(v-POST.glass), Math.abs(u-POST.center)-.9)) / 1.14))
+  return POST.leaf * t*t*(3-2*t)
+}
+
+function postFloor(u:number,v:number): number | null {
+  if (u < POST.left + .15 + body || u > POST.right - .1 - body || v < POST.counter + body) return null
+  if (Math.abs(v-POST.glass) < .07+body && Math.abs(u-POST.center) > POST.leaf-body) return null
+  if (u > -6.21-body && v < .67+body) return null // 寄件台
+  for (const z of [-.65, .19]) if (Math.hypot(u+8.32,v-z) < .14+body) return null
+  return SHOP_Y + .042
+}
+
 const fixtures: Rect[] = [
   // West shop walls, service fronts and freestanding piers.
   [-14,-4.63,-1,2.75], [-4.65,-2.12,-1.1,TEA_BAR.front], [-2.16,3.9,-1.1,-0.68],
@@ -65,6 +82,8 @@ export function lowerShop(x: number, z: number): number | null | undefined {
   if (u < -13.6 || u > 23.04 || v < -12.48 || v > 5.56) return undefined
   if (u >= 0.4 && v >= 4.72 + body) return undefined
   if (u < -1.64 && v > 4.36) return undefined
+  if (u > POST.left && u < POST.right && v >= -2.96 && v <= 2.75+body) return postFloor(u,v)
+  if (u > -11.84-body && u < POST.left+body && v >= 2.7 && v < (Math.abs(u+10.84)<.59+body ? 3.076 : 2.82)+body) return null
   if (u < 3.95 && v < -1.05 || u < 10.1 && v < -4.87 || u > 22.36 && v < 2.38) return undefined
   for (const [a,b,c,d] of fixtures) {
     if (u > a-body && u < b+body && v > c-body && v < d+body) return null
