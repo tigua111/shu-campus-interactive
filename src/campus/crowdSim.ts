@@ -60,6 +60,7 @@ interface MomentState {
 }
 const BODY = 0.74, LEVEL = 0.92
 const PLAYER_RADIUS = BODY - CROWD_BODY_RADIUS
+type MovingBody = { readonly pos: Vec2; readonly y: number; readonly radius: number }
 interface Conflict {
   start: number
   away: number
@@ -68,6 +69,7 @@ interface Conflict {
   swing: number
   struck: boolean
   severe: boolean
+  event: boolean
 }
 export class Walker {
   conflict: Conflict | null = null
@@ -132,6 +134,8 @@ export class Walker {
 export const STEP = 1 / 15
 export class CrowdSim {
   readonly people: Walker[] = []
+  // crowd.ts 可把購物客、任務角色同步進來；玩家碰撞仍只由 constrain 處理 people。
+  externalBodies: { pos: { x: number; z: number }; y: number; radius: number }[] = []
   readonly disputes: CampusDisputes
   readonly pavement: Pavement
   time = 0
@@ -152,7 +156,7 @@ export class CrowdSim {
   }
   constructor(obstacles: Obstacle[], seed = Date.now()) {
     this.seed = seed >>> 0
-    this.nextMomentAt = 5.5 + this.random() * 3.5
+    this.nextMomentAt = 6 + this.random() * 4
     this.pavement = new Pavement(obstacles)
     // 門外有兩位約好一起進校的同學，站在通行動線旁。從同一個目的地出發，錯開腳步。
     const pair: Stop[] = ['friends', 'poster', 'exit', 'dorm', 'wait']
@@ -176,7 +180,8 @@ export class CrowdSim {
         this.depart(w)
         const line = [stops[plan[0]], ...w.path]
         const length = line.slice(1).reduce((s, p, i) => s + dist(p, line[i]), 0)
-        for (let attempt = 0; attempt < 30; attempt++) {
+        let placed = false
+        for (let attempt = 0; attempt < 48; attempt++) {
           let s = (attempt === 0 && j === 0 ? 0.025 : 0.04 + this.random() * 0.9) * length
           let k = 0
           while (k < w.path.length - 1 && s > dist(line[k], line[k + 1])) {
@@ -187,13 +192,30 @@ export class CrowdSim {
             q = line[k + 1],
             f = s / Math.max(0.001, dist(p, q)),
             dir = bearing(p, q)
-          const side = (this.random() - 0.5) * 1.7
+          const side = (this.random() - 0.5) * 2.5
           const v = { x: p.x + (q.x - p.x) * f + Math.cos(dir) * side, z: p.z + (q.z - p.z) * f - Math.sin(dir) * side }
-          if (!this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.4)) continue
+          if (!this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.52)) continue
           Object.assign(w.pos, v)
           w.targetIndex = k
           w.yaw = dir
+          placed = true
           break
+        }
+        // A crowded stop can reject every route sample. Try concentric escape
+        // points before falling back to the stop itself, keeping IDs and routes.
+        if (!placed) {
+          const origin = { ...w.pos }
+          for (const radius of [1.05, 1.55, 2.05, 2.55]) {
+            for (let i = 0; i < 8 && !placed; i++) {
+              const a = i * Math.PI / 4
+              const v = { x: origin.x + Math.sin(a) * radius, z: origin.z + Math.cos(a) * radius }
+              if (!this.pavement.clear(v) || this.people.some((o) => o !== w && dist(o.pos, v) < 1.52)) continue
+              Object.assign(w.pos, v)
+              w.yaw = bearing(w.pos, w.path[0] ?? origin)
+              placed = true
+            }
+            if (placed) break
+          }
         }
         w.y = walkHeight(w.pos.x, w.pos.z)
         if (j === 0 || this.random() < 0.12) this.pause(w, plan[0])
@@ -226,7 +248,10 @@ export class CrowdSim {
       }
     }
     // 在舞台前等人、排練的同學沿鋪面來回，留出南側單車通道。
-    for (const [x, z, other, yaw] of [[86.3,0,80.6,1.45], [88.25,0,93.4,-1.5], [91.55,-.08,83.6,-1.9]]) {
+    for (const [x, z, other, yaw] of [
+      [86.3,0,80.6,1.45], [88.25,0,93.4,-1.5], [91.55,-.08,83.6,-1.9],
+      [82.85,-.08,79.7,1.4], [84.3,-3.25,80.1,.75], [91.4,-3.45,94.2,-.88],
+    ]) {
       const w = this.add('student', ['stage'], {x,z}, 1.23)
       w.circuit = [{x,z}, {x:other,z}]
       w.yaw = yaw
@@ -242,6 +267,19 @@ export class CrowdSim {
     const w = new Walker(this.people.length, role, plan, speed, p)
     this.people.push(w)
     return w
+  }
+  private nearbyBodies(p: Vec2, y: number, ignore?: Walker, range = 3.1): MovingBody[] {
+    const bodies: MovingBody[] = []
+    const addIfNear = (body: MovingBody) => {
+      const radius = Number.isFinite(body.radius) ? Math.max(0.05, body.radius) : 0.37
+      if (!Number.isFinite(body.pos.x) || !Number.isFinite(body.pos.z) || !Number.isFinite(body.y) ||
+          Math.abs(body.y - y) > LEVEL || Math.abs(body.pos.x - p.x) > range + radius ||
+          Math.abs(body.pos.z - p.z) > range + radius) return
+      bodies.push(body)
+    }
+    for (const other of this.people) if (other !== ignore) addIfNear(other)
+    for (const other of this.externalBodies) addIfNear(other)
+    return bodies
   }
   private seat(p: Vec2, yaw: number, y: number) {
     const w = this.add('student', [], p, 0)
@@ -320,8 +358,12 @@ export class CrowdSim {
     this.moments++
   }
   private tryStartMoment() {
-    if (this.people.length < 2 || this.time < this.nextMomentAt || this.activeMoments.length >= 3) return
+    if (this.people.length < 2 || this.time < this.nextMomentAt || this.activeMoments.length >= 5) return
     const script = campusMoment(this.momentIndex++ + Math.floor(this.random() * 3))
+    if (this.activeMoments.some((state) => state.phase !== 'leave' && state.script.meet === script.meet)) {
+      this.nextMomentAt = this.time + 6 + this.random() * 4
+      return
+    }
     const pool = this.people.filter((w) => this.canMoment(w))
     let best: { first: Walker; second: Walker; firstPath: Vec2[]; secondPath: Vec2[]; score: number } | undefined
     const origin = stops[script.from]
@@ -341,9 +383,9 @@ export class CrowdSim {
     }
     if (best) {
       this.startMoment(best.first, best.second, script, best.firstPath, best.secondPath)
-      this.nextMomentAt = this.time + 9.5 + this.random() * 8
+      this.nextMomentAt = this.time + 6 + this.random() * 4
     } else {
-      this.nextMomentAt = this.time + 3.5
+      this.nextMomentAt = this.time + 6 + this.random() * 4
     }
   }
   private reached(w: Walker, target: Stop) {
@@ -450,10 +492,20 @@ export class CrowdSim {
     return clear(resolved) ? resolved : p
   }
   private provoke(w: Walker, viewer: Vec2, reason: 'hit' | 'bump' | 'challenge', charged = false) {
+    const crew = this.disputes.isCrew(w)
     if (this.disputes.involved(w)) {
-      if (reason === 'bump' && this.disputes.isCrew(w)) return
+      if (reason === 'bump' && crew) {
+        // 擦撞只讓事件角色讓路，不中止整場爭執或切換撤離階段。
+        this.shift(w, bearing(viewer, w.pos), 0.34)
+        w.yieldUntil = this.time + 0.8
+        w.pose = w.seated ? 'sit' : 'recoil'
+        w.gestureProgress = 0
+        return
+      }
       this.disputes.interrupt(w, reason === 'hit', viewer)
-      if (this.disputes.isCrew(w)) return
+      // Crew remain in the case so warning/return can finish, but a hit still
+      // gets the same visible recoil and physical retreat as a normal walker.
+      if (crew && reason !== 'hit') return
     }
     this.part(w)
     this.cancelMoment(w)
@@ -462,11 +514,13 @@ export class CrowdSim {
     w.bumpAt = this.time + 4.5
     w.speed = 0
     const hit = reason === 'hit', challenge = reason === 'challenge'
-    const counter = challenge || (hit && !w.seated && w.role !== 'teacher' && this.random() < 0.55)
+    const event = crew && hit
+    const counter = !event && (challenge || (hit && !w.seated && w.role !== 'teacher' && this.random() < 0.55))
     const push = hit ? (charged ? 1.02 : 0.78) : 0.45
     w.conflict = { start: this.time, away: bearing(viewer, w.pos), push: challenge || w.seated ? 0 : push,
-      counter, swing: -1, struck: false, severe: hit || challenge }
-    if (challenge) w.text = line.warn
+      counter, swing: -1, struck: false, severe: hit || challenge, event }
+    if (event) w.text = w.id === DIRECTOR_ID ? line.warn : ''
+    else if (challenge) w.text = line.warn
     else if (w.role === 'teacher') w.text = hit ? line.teacherHurt : line.teacher
     else if (hit) w.text = line.hurt[w.id % 3]
     else w.text = line.bump[w.role === 'student' && w.id % 4 === 0 ? 0 : 1 + w.id % 2]
@@ -502,11 +556,24 @@ export class CrowdSim {
     if (!this.disputes.isCrew(w)) w.text = campusItemHit(w.id)
   }
   private shift(w: Walker, heading: number, distance: number) {
-    const p = { x: w.pos.x + Math.sin(heading)*distance, z: w.pos.z + Math.cos(heading)*distance }
-    if (!this.pavement.canStep(p, w.y)) return
-    if (this.people.some(o => o !== w && Math.abs(o.y - w.y) < LEVEL && dist(o.pos, p) < 0.62)) return
-    Object.assign(w.pos, p)
-    w.y = w.role === 'runner' ? trackY : walkHeight(p.x, p.z, w.y)
+    if (distance <= 0) return false
+    const targets = [
+      { x: w.pos.x + Math.sin(heading) * distance, z: w.pos.z + Math.cos(heading) * distance },
+      { x: w.pos.x + Math.sin(heading + Math.PI / 2) * distance * 0.82, z: w.pos.z + Math.cos(heading + Math.PI / 2) * distance * 0.82 },
+      { x: w.pos.x + Math.sin(heading - Math.PI / 2) * distance * 0.82, z: w.pos.z + Math.cos(heading - Math.PI / 2) * distance * 0.82 },
+    ]
+    const bodies = this.nearbyBodies(w.pos, w.y, w, 2.8)
+    for (const target of targets) {
+      const next = resolveCircleMotion(w.pos, target, bodies, w.radius, (o) => Math.abs(o.y - w.y) <= LEVEL, 4)
+      const moved = dist(w.pos, next)
+      if (moved < 0.0005 || !this.pavement.canStep(next, w.y) || !this.pavement.reachable(w.pos, next, w.y)) continue
+      Object.assign(w.pos, next)
+      w.y = w.role === 'runner' ? trackY : walkHeight(next.x, next.z, w.y)
+      w.distance += moved
+      w.stalled = 0
+      return true
+    }
+    return false
   }
   private respond(w: Walker, v: Witness, d: number, angle: number, enabled: boolean) {
     const c = w.conflict!
@@ -629,6 +696,20 @@ export class CrowdSim {
       }
     }
   }
+  private restYield(w: Walker) {
+    let closest: MovingBody | undefined
+    let best = 1.28
+    for (const body of this.nearbyBodies(w.pos, w.y, w, 1.6)) {
+      const d = dist(w.pos, body.pos)
+      if (d < best) {
+        best = d
+        closest = body
+      }
+    }
+    if (!closest) return false
+    const heading = best < 0.001 ? (w.id % 8) * Math.PI / 4 : bearing(closest.pos, w.pos)
+    return this.shift(w, heading, Math.min(0.08, 0.035 + (1.28 - best) * 0.18))
+  }
   tick(viewer: Witness, enabled = true) {
     this.time += STEP
     this.disputes.tick(this.time, viewer, enabled)
@@ -640,6 +721,11 @@ export class CrowdSim {
     for (const w of this.people) {
       w.snapshot()
       if (this.disputes.involved(w)) {
+        if (w.conflict?.event) {
+          const eventDistance = dist(w.pos, viewer)
+          const eventAngle = bearing(w.pos, viewer)
+          if (this.respond(w, viewer, eventDistance, eventAngle, enabled)) continue
+        }
         this.disputes.play(w, viewer, STEP, (goal, pace) => this.move(w, viewer, dist(w.pos, viewer), goal, pace))
         continue
       }
@@ -707,11 +793,13 @@ export class CrowdSim {
         continue
       }
       if (w.rest > 0) {
+        // 舞台循環角色的位置是既定動線，不能被一般分流推向台階或遮蔽物。
+        if (!w.seated && !w.circuit) this.restYield(w)
         w.rest -= STEP
         w.pose = w.restPose
         w.speed = 0
         if (w.restPose === 'film') w.gaze = 0.2 * Math.sin(this.time * 0.7 + w.id)
-        if (d < 0.9) w.rest = 0
+        if (d < 1.15) w.rest = 0
         if (w.rest <= 0 && w.targetIndex >= w.path.length) this.depart(w)
         continue
       }
@@ -729,6 +817,11 @@ export class CrowdSim {
     const p = w.pos,
       runner = w.role === 'runner'
     let q = goal ?? w.path[w.targetIndex]
+    if (!q) {
+      w.speed = 0
+      w.pose = 'idle'
+      return
+    }
     if (!goal && dist(p, q) < (runner ? 0.56 : 0.39)) {
       w.targetIndex++
       if (w.targetIndex === w.path.length) {
@@ -758,13 +851,13 @@ export class CrowdSim {
       if (gap > 1.5 && gap < 9) pace *= dist(q, w.mate.pos) > dist(p, q) ? 0.78 : 1.13
     }
     // 預測前方 2.2 m 內的交會，錯身、跟車減速；迎面時各靠自己右邊。
-    const avoid = (v: Vec2, player: boolean) => {
+    const avoid = (v: Vec2, player: boolean, radius = CROWD_BODY_RADIUS) => {
       const dx = v.x - p.x,
         dz = v.z - p.z,
         forward = dx * fx + dz * fz,
         side = dx * fz - dz * fx
       if (forward < -0.25 || forward > 2.2) return
-      const width = player ? 1.18 : 0.92
+      const width = player ? 1.18 : 0.92 + Math.max(0, radius - CROWD_BODY_RADIUS) * 0.65
       if (Math.abs(side) > width) return
       const amount = (1 - Math.abs(side) / width) * (1 - clamp(forward / 2.2, 0, 1))
       steer += (side < -0.08 ? 1 : -1) * amount * 2.25
@@ -777,13 +870,13 @@ export class CrowdSim {
         w.yieldUntil = this.time + 1.25
       }
     }
-    const close: Walker[] = []
-    for (const other of this.people)
-      if (other !== w && Math.abs(other.pos.x - p.x) < 2.5 && Math.abs(other.pos.z - p.z) < 2.5 && Math.abs(w.y - other.y) < 1.1) {
-        close.push(other)
-        // 同行者依照各自的隊形停點前進，仍用下方圓柱掃掠避免互穿。
-        if (!goal || !this.disputes.involved(other)) avoid(other.pos, false)
-      }
+    const close = this.nearbyBodies(p, w.y, w, 3.05)
+    for (const other of close) {
+      // 同行者依照各自的隊形停點前進，仍用下方圓柱掃掠避免互穿；
+      // externalBodies 只參與 NPC 的避讓，不會改變玩家 constrain。
+      if (!goal || !(other instanceof Walker) || !this.disputes.involved(other))
+        avoid(other.pos, false, other.radius)
+    }
     if (d < 2.7 && Math.abs(viewer.y - w.y) < 1.3) avoid(viewer, true)
     if (w.yieldUntil > this.time) w.text = campusText('sorry')
     if (w.reactUntil > this.time) pace = 2.65

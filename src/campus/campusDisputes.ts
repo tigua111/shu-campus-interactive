@@ -69,7 +69,7 @@ export class CampusDisputes {
       if (i >= 0) this.people.splice(i, 1)
     }
     this.current = null
-    this.next = this.now + 22 + this.random() * 20
+    this.next = this.now + 16 + this.random() * 14
   }
   // Ordinary collisions/hits keep their own recoil, speech and apology controls.
   interrupt(w: Walker, hit: boolean, v: Vec2) {
@@ -109,9 +109,15 @@ export class CampusDisputes {
     if (!pair) return
     const [first, second] = pair
     const center = {x:(first.pos.x + second.pos.x)/2, z:(first.pos.z + second.pos.z)/2}
-    const witnesses = pool.filter(w => w !== first && w !== second && dist(w.pos, center) < 6.8 &&
-      dist(w.pos, center) > 1.6 && this.pavement.reachable(w.pos, center, w.y))
-      .sort((a,b) => dist(a.pos, center) - dist(b.pos, center)).slice(0,2)
+    // Let onlookers watch from where they are. Never pull an entire group onto one point.
+    const witnesses: Walker[] = []
+    const nearby = pool.filter(w => w !== first && w !== second && dist(w.pos,center)<9 &&
+      dist(w.pos,center)>2 && dist(w.pos,viewer)>1.55 && this.pavement.reachable(w.pos,center,w.y))
+      .sort((a,b)=>dist(a.pos,center)-dist(b.pos,center))
+    for (const w of nearby) {
+      if (witnesses.every(o=>dist(w.pos,o.pos)>1.9)) witnesses.push(w)
+      if (witnesses.length===4) break
+    }
     const initial = this.lastTopic < 0
     this.lastTopic = initial ? Math.floor(this.random() * disputes.length) :
       (this.lastTopic + 1 + Math.floor(this.random() * (disputes.length - 1))) % disputes.length
@@ -234,6 +240,8 @@ export class CampusDisputes {
       } else if (w === witnesses[0] && phase === 'called' && age < 2) {
         w.pose = 'wave'; w.text = line.call
       } else if (w === witnesses[0] && age > 5.8) w.pose = 'phone'
+      else if (w === witnesses[1] && age > 3.8) w.pose = 'wave'
+      else if (w === witnesses[2]) w.pose = 'guard'
       return
     }
     const settled = phase === 'meeting' ? age - 5.6 : age - 2.6

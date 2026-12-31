@@ -279,7 +279,7 @@ export class CampusStore {
     this.previous=p
     this.pursue(dt,p)
     if(near){
-      this.visitors??=new ShopperScene(this.shoppers,this.ui,root=>this.crowd.addActor(root),event=>this.say(event,true))
+      this.visitors??=new ShopperScene(this.shoppers,this.ui,(root,hooks)=>this.crowd.addActor(root,hooks),event=>this.say(event,true))
       this.visitors.update(dt,p,this.e.camera,route.phase!=='till'||this.time<this.saying||this.time<this.receiptUntil)
     }
     this.renderHud(p)

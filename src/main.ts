@@ -401,6 +401,8 @@ async function boot(): Promise<void> {
   uiRoot.append(bikeNotice)
   const bike = new BikeEvent(world.scene, explorer, bikeNotice)
   const rally = new RallyEvent(world.scene, explorer, uiRoot, () => settings.voice)
+  // The rider keeps the existing knock-off and projectile logic, but shares the road.
+  crowd.tasks.register(() => bike.root.visible ? bike.root.position : undefined, {radius:.34})
   crowd.punchBike = () => bike.punch()
   const carry = store && new Carry(world.scene, explorer, uiRoot, store, crowd, bike, campusBlocked)
   const tea = store && new TeaShop(world.scene, explorer, uiRoot, store.cart, addActor,

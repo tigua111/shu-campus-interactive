@@ -1,30 +1,37 @@
-import { SHOP_Y, shopPoint } from './shopWalk'
+import { SHOP_Y, lowerShop, shopPoint, atTeaBar, SIN, COS } from './shopWalk'
 import { floorAt } from './westWalk'
-import { ClerkRoute, crossedExit, dist, type Spot } from './storeRoute'
+import { ClerkRoute, crossedExit, dist, atTill, type Spot } from './storeRoute'
 import { isDrink, type StoreCart } from './storeCart'
 import type { StoreSlot } from './storeGoods'
 import type { ShopperFrame } from './shopperActor'
 
 type Point = readonly [number, number]
 type Phase = 'arrive' | 'browse' | 'pick' | 'queue' | 'pay' | 'leave' | 'bolt' | 'fall' | 'rise' | 'snack' | 'stroll' | 'phone' | 'order'
-type Aisle = 'west' | 'east' | 'tea'
+type Aisle = 'west' | 'east' | 'tea' | 'rear'
 const spot = (u: number, v: number): Spot => ({ u, v, y: SHOP_Y })
 const heading = (a: Spot, b: Spot) => Math.atan2(b.u-a.u, b.v-a.v)
 const turn = (yaw: number, target: number, dt: number) => {
   const diff = target-yaw
   return yaw + Math.atan2(Math.sin(diff),Math.cos(diff)) * Math.min(1,dt*12)
 }
-// Enter the actual dogleg, not the display glass. Opposing flows use opposite
-// sides of the door and of the narrow passage in front of the registers.
-const entry: Point[] = [[-.65,4.1],[-.18,3.22],[3.34,3.18],[4.32,3.13],[4.27,2.1],[5.35,1.63],[9.85,1.63],[10.52,1.15],[11.48,.86]]
-const exit: Point[] = [[11.65,.12],[10.65,.92],[9.88,1],[6.24,1.05],[5.72,1.6],[5.72,2.97],[5.6,3.19],[4,3.2],[.04,3.35],[-.58,3.79],[-.85,5.1],[-1.5,6.65]]
-const westIn: Point[] = [[11.56,.06],[11.56,-6.95]]
+// Inbound shoppers take the inside arcade. Outbound traffic uses the dogleg
+// by the glass, so there is no head-on traffic at its single-width bend.
+const entry: Point[] = [[-.61,4.1],[-.61,1.67],[9.12,1.67],[10.56,1.52],[10.71,1.03],[11.66,.93]]
+const exit: Point[] = [[11.32,.05],[10.54,.88],[9.15,.88],[1.18,.88],[1.18,3.18],[.04,3.18],[-1.19,3.84],[-1.38,5.28]]
+const inbound: Point[] = [[12.32,-.8],[12.32,-4.64],[11.84,-5.19]]
+const rearIn: Point[] = [...inbound,[11.84,-10.56]]
+const rearOut: Point[] = [[11.55,-10.56],[11.55,-1.53]]
+const westIn: Point[] = [...inbound,[11.84,-6.95]]
 const eastIn: Point[] = [[16.66,.8],[16.82,-1.62],[16.82,-4.25]]
 const westOut: Point[] = [[11.55,-6.95],[11.55,-1.53]]
 const eastOut: Point[] = [[16.86,-4.25],[16.86,-1.65]]
 const teaIn: Point[] = [[-3.92,3.98],[-3.91,1.08]]
+const teaInSide: Point[] = [[-2.95,3.98],[-2.95,1.08]]
 const front = spot(18.76,-1.6)
 export const SECOND_TILL = spot(20.76,-1.62)
+const BODY_GAP = .51
+const wayOut = (a:Customer) => a.aisle==='rear' ? rearOut : a.aisle==='east' ? eastOut : westOut
+const restStops: Point[] = [[2.1,6.14],[-5.3,6.9],[.15,6.95],[-7,6],[-2.9,6.8],[-3.75,5.45],[3.75,6.68]]
 
 export class Customer implements ShopperFrame {
   phase: Phase = 'arrive'
@@ -44,7 +51,12 @@ export class Customer implements ShopperFrame {
   index = 0
   focus = 0
   visits = 0
-  nap = 0
+  detour?: Spot
+  blocked = 0
+  best = Infinity
+  reaction = 0
+  arrivalDelay = 0
+  yielded = false
   constructor(readonly id: number, readonly cart: StoreCart, readonly aisle: Aisle, u: number, v: number) {
     this.pos = spot(u,v)
   }
@@ -53,6 +65,7 @@ export class Customer implements ShopperFrame {
     this.phase = phase
     this.age = this.progress = this.index = 0
     this.duration = seconds
+    this.blocked = 0; this.best = Infinity; this.detour=undefined
     this.path = path
     this.focus = this.yaw
   }
@@ -70,92 +83,219 @@ export class ShopperSim {
   runner?: Customer
   time = 0
   private untilRun: number
-  private readonly stock: number[][] = [[],[]]
+  private readonly stock: number[][] = [[],[],[]]
   constructor(private readonly slots: readonly StoreSlot[], private readonly store: StoreCart,
-    private readonly random: () => number = Math.random) {
+  private readonly random: () => number = Math.random) {
     this.untilRun = 1 + Math.floor(this.random()*2)
     slots.forEach((s,id) => {
       // Only the reachable faces of these islands, at an adult's arm height.
       if (s.y < .62 || s.y > 1.56 || s.sku === 5) return
       if ((s.rack === 0 && s.side === 1 || s.rack === 1 && s.side === -1) && s.u > 12.55 && s.u < 15.8) this.stock[0].push(id)
       if (s.rack === 4 && s.side === 1 && s.u > 17.55 && s.u < 19.7) this.stock[1].push(id)
+      if (s.rack === 2 && s.side === -1) this.stock[2].push(id)
     })
     const buyer = (id:number, aisle:Aisle, u:number,v:number) => new Customer(id,store.newCustomer(),aisle,u,v)
     // Join a shop already open, rather than spawning a group at the same door.
-    this.people = [buyer(0,'east',17.33,-4.28),buyer(1,'west',11.6,-6.95),buyer(2,'west',6.8,1.63),buyer(3,'tea',-3.97,3.96)]
-    this.people.forEach((a,i) => this.arrive(a,i<2 ? [] : i===2 ? entry.slice(6) : teaIn))
+    // Keep the original four identities and their starting routes. The added
+    // shoppers use separate shelf faces and the second tea-window position;
+    // small release delays prevent a new wave from forming at one doorway.
+    this.people = [
+      buyer(0,'east',17.33,-4.28), buyer(1,'west',11.6,-6.95),
+      buyer(2,'west',6.8,1.63), buyer(3,'tea',-3.97,3.96),
+      buyer(4,'tea',-2.95,4.54), buyer(5,'east',20.45,-4.28),
+      buyer(6,'rear',13.2,-10.56),
+    ]
+    this.people.forEach((a,i) => this.arrive(a,
+      i===2 ? entry.slice(2) : i===3 ? teaIn : i===4 ? teaInSide : [], i<4 ? 0 : .55 + (i-4)*.32))
   }
   private choose(a: Customer) {
-    const stock = this.stock[a.aisle==='east'?1:0]
+    const stock = this.stock[a.aisle==='rear'?2:a.aisle==='east'?1:0]
     const start = Math.floor(this.random()*stock.length)
     for (let i=0;i<stock.length;i++) {
       const id = stock[(start+i)%stock.length]
-      if (!this.store.absent.has(id) && !this.people.some(b => b!==a && b.slot===id)) return id
+      if (this.store.absent.has(id)) continue
+      if (this.people.some(b=>b!==a && b.aisle===a.aisle && b.slot>=0 &&
+          Math.abs(this.slots[b.slot].u-this.slots[id].u)<.97)) continue
+      if (a.aisle==='east' && (a.id===5 ? this.slots[id].u<18.94 : this.slots[id].u>18.2)) continue
+      return id
     }
     return -1
   }
-  private arrive(a: Customer, approach: Point[]) {
-    if (a.aisle==='tea') { a.start('arrive',approach);return }
+  private arrive(a: Customer, approach: Point[], delay=0) {
+    if (a.aisle==='tea') { a.start('arrive',approach);a.arrivalDelay=delay;return }
     a.slot = this.choose(a)
-    const aisle = a.aisle==='east' ? eastIn : westIn
+    const aisle = a.aisle==='rear' ? rearIn : a.aisle==='east' ? eastIn : westIn
     const path = approach.length ? [...approach,...aisle] : []
     const s = this.slots[a.slot]
     a.shelfHeight = s?.y
-    if (s) path.push([s.u, a.aisle==='east' ? -4.38 : -6.95])
-    a.start('arrive',path)
+    if (s) path.push([s.u, a.aisle==='rear' ? -10.56 : a.aisle==='east' ? -4.38 : -6.95])
+    a.start('arrive',path);a.arrivalDelay=delay
   }
   private checkout(a:Customer) {
     // Only one unpaid basket may own the clerk at a time, even before the
     // runner reaches the door. Never allocate a pursuit on a mere pickup.
-    const way = a.aisle==='east'?eastOut:westOut
+    const way = wayOut(a)
     if (this.untilRun<=0 && !this.runner && this.route.phase==='till' && this.line[0]?.phase!=='pay') {
       this.runner = a
       this.untilRun = 2+Math.floor(this.random()*3)
-      a.start('bolt',[...way,[way[1][0],.12],...exit])
+      a.start('bolt',[...way,[way[1][0],.12],...exit,restStops[a.id]])
     } else {
       this.untilRun--
       a.start('queue',[...way,[16.86,-1.6]])
     }
   }
   private leave(a:Customer) {
-    a.start('leave',[[18.65,.09],[16.88,.12],...exit])
+    a.start('leave',[[18.65,.09],[16.88,.12],...exit,restStops[a.id]])
   }
   private stroll(a:Customer) {
     const left = a.id%2===1
-    a.start('stroll',left ? [[-4.8,7.2],[-9.6,7.6]] : [[3.4,7.5],[9.2,7.8]])
+    a.start('stroll',left ? [[-6,7.25],[-8.2-a.id*.83,7.6]] : [[3.4,7.5],[6.6+a.id*.93,7.8]])
   }
-  private walk(a:Customer, goal:Spot, dt:number, viewer:Spot) {
-    const d = dist(a.pos,goal)
-    if (d<.001) return true
-    const running = a.phase==='bolt'
-    const angle = heading(a.pos,goal)
-    a.yaw = turn(a.yaw,angle,dt)
-    let speed = running ? 4.15 : 1.46 + .09*a.id
-    // Give an approaching person room without making the aisle impassable.
-    const du = (goal.u-a.pos.u)/d, dv = (goal.v-a.pos.v)/d
-    const ahead = (p:Spot) => dist(a.pos,p)<.82 && (p.u-a.pos.u)*du+(p.v-a.pos.v)*dv>.04
-    if (!running && (ahead(viewer) || this.people.some(b => b!==a && ahead(b.pos)))) {
-      a.nap += dt
-      if (a.nap < .45) return false
-      speed *= .67
-    } else a.nap = 0
-    const step = Math.min(d,speed*dt)
-    const prev = { ...a.pos }
-    a.pos.u += du*step; a.pos.v += dv*step
-    const q=shopPoint(a.pos.u,a.pos.v)
-    a.pos.y=floorAt(q.x,q.z,a.pos.y) ?? a.pos.y
-    a.speed=speed; a.distance+=step
-    a.action=running?'run':'walk'
-    if (running && this.runner===a && this.route.phase==='till' && crossedExit(prev,a.pos)) {
-      this.route.trigger(a.pos); this.totals.escapes++
+  private standable(u:number,v:number,y:number) {
+    const q=shopPoint(u,v)
+    if (lowerShop(q.x,q.z)===null) return false
+    return floorAt(q.x,q.z,y) !== undefined
+  }
+  private clearSegment(a:Customer,u:number,v:number,viewer:Spot,terrainOnly=false,from=a.pos) {
+    const du=u-from.u,dv=v-from.v,n=Math.max(1,Math.ceil(Math.hypot(du,dv)/.09))
+    const clearance=Math.min(.5,dist(a.pos,viewer))
+    for(let i=1;i<=n;i++) {
+      const x=from.u+du*i/n,z=from.v+dv*i/n
+      if(!this.standable(x,z,a.pos.y))return false
+      if(terrainOnly)continue
+      if(Math.hypot(x-viewer.u,z-viewer.v)<clearance-1e-6)return false
+      for(const b of this.people) if(b!==a && Math.hypot(x-b.pos.u,z-b.pos.v)<BODY_GAP)return false
     }
-    return d-step<.001
+    return true
+  }
+  // If a stationary player blocks the only approach to an item, browse the
+  // near end instead. Reserve a real reachable SKU or leave empty-handed.
+  private reshop(a:Customer,viewer:Spot,v:number) {
+    const stock=this.stock[a.aisle==='rear'?2:a.aisle==='east'?1:0]
+    let best=Infinity, slot=-1
+    for(const id of stock) {
+      const u=this.slots[id].u, d=Math.hypot(u-a.pos.u,v-a.pos.v)
+      if(d>=best || this.store.absent.has(id) || this.people.some(b=>b.slot===id))continue
+      if(!this.clearSegment(a,u,v,viewer))continue
+      best=d;slot=id
+    }
+    a.slot=slot
+    if(slot<0) {
+      const way=wayOut(a)
+      a.start('leave',[...way,[way[1][0],.12],...exit,restStops[a.id]])
+    } else {
+      a.shelfHeight=this.slots[slot].y
+      a.start('arrive',[[this.slots[slot].u,v]])
+    }
+  }
+  // Probe a short two-leg bypass only after a sustained stall. A turn may
+  // require a step backwards before passing a person against a shelf end.
+  private bypass(a:Customer,goal:Spot,viewer:Spot) {
+    const angle=heading(a.pos,goal), reach=Math.min(1.65,dist(a.pos,goal))
+    const u=a.pos.u+reach*Math.sin(angle),v=a.pos.v+reach*Math.cos(angle)
+    for(const radius of [.46,.81,1.22]) for(const offset of [.7,-.7,1.18,-1.18,1.65,-1.65,2.1,-2.1]) {
+      const p=spot(a.pos.u+radius*Math.sin(angle+offset),a.pos.v+radius*Math.cos(angle+offset))
+      if(this.clearSegment(a,p.u,p.v,viewer) && this.clearSegment(a,u,v,viewer,false,p))return p
+    }
+  }
+  private walk(a: Customer, goal: Spot, dt:number, viewer:Spot) {
+    if(a.detour && dist(a.pos,a.detour)<.04)a.detour=undefined
+    const d = dist(a.pos,goal)
+    const next = a.path[a.index+1]
+    // A corner isn't a destination. Do not fight for the same centimetre if
+    // the next leg is already in sight; still test the entire cut for walls.
+    if (d<.001 || (next && (d<.78 || a.blocked>.45 && d<1.45) && this.clearSegment(a,...next,viewer,true))) return true
+    if (d<a.best-.055) { a.best=d; a.blocked=0 } else a.blocked+=dt
+    const running = a.phase==='bolt'
+    const speed = running ? 4.15 : 1.46 + .09*a.id
+    if (a.blocked>.32 && d<.61 && !next) {
+      if(a.phase==='queue' && (this.line[0]!==a || atTill(a.pos)))return true
+      if(a.phase==='leave'||a.phase==='stroll')return true
+      if(a.phase==='arrive' && (a.aisle==='tea' ? atTeaBar(a.pos.u,a.pos.v,a.pos.y,Math.atan2(SIN,COS)) : d<.54))return true
+    }
+    if(a.blocked>1.05 && a.phase==='arrive' && !next && a.slot>=0) {
+      this.reshop(a,viewer,goal.v)
+      return false
+    }
+    if(a.blocked>.64 && (next || a.phase!=='arrive')) {
+      a.detour=this.bypass(a,goal,viewer)
+      // Give the departing shopper room to clear a one-person gap first.
+      if(!a.detour && a.phase==='arrive' && next) {
+        const back=heading(goal,a.pos)
+        for(const side of [0,.72,-.72,1.25,-1.25]) {
+          const p=spot(a.pos.u+Math.sin(back+side),a.pos.v+Math.cos(back+side))
+          if(this.clearSegment(a,p.u,p.v,viewer)) { a.detour=p; break }
+        }
+      }
+      a.blocked=0
+    }
+    const target=a.detour ?? goal
+    const angle=heading(a.pos,target), step=Math.min(dist(a.pos,target),speed*dt)
+    // Try the forward arc first. Bias each pass consistently so that two
+    // oncoming shoppers move to their own right, not both to the same wall.
+    for(const offset of [0,.48,-.48,.95,-.95,1.48,-1.48]) {
+      const u=a.pos.u+Math.sin(angle+offset)*step,v=a.pos.v+Math.cos(angle+offset)*step
+      if(!this.clearSegment(a,u,v,viewer))continue
+      const prev = { ...a.pos }
+      a.pos.u=u; a.pos.v=v
+      const q=shopPoint(u,v)
+      a.pos.y=floorAt(q.x,q.z,a.pos.y) ?? a.pos.y
+      a.yaw=turn(a.yaw,angle+offset,dt)
+      a.speed=speed; a.distance+=step
+      a.action=running?'run':'walk'
+      if (running && this.runner===a && this.route.phase==='till' && crossedExit(prev,a.pos)) {
+        this.route.trigger(a.pos); this.totals.escapes++
+      }
+      return dist(a.pos,goal)<.001
+    }
+    return false
+  }
+  /** Let the game layer resolve a player/NPC contact without teleporting the
+   * shopper. The route target and path index stay intact, so the next normal
+   * update can return to the original destination. */
+  yieldToPlayer(a:Customer,viewer:Spot,goal:Spot) {
+    const amount=.10
+    if(!this.people.includes(a)||a.reaction>0||a.phase==='fall'||a.phase==='rise')return
+    // goal is the player's next position, not the NPC's destination. Using
+    // goal-a.pos here makes a close contact look like a backwards NPC goal;
+    // the player advance vector gives the single-lane pass a useful forward
+    // escape direction instead.
+    let fu=goal.u-viewer.u,fv=goal.v-viewer.v
+    let d=Math.hypot(fu,fv)
+    if(d<.001){fu=a.pos.u-viewer.u;fv=a.pos.v-viewer.v;d=Math.hypot(fu,fv)}
+    if(d<.001)return
+    fu/=d;fv/=d
+    const su=-fv,sv=fu
+    const awayU=a.pos.u-viewer.u,awayV=a.pos.v-viewer.v
+    const sideSign=awayU*su+awayV*sv>=0?1:-1
+    const dirs=[
+      [su*sideSign,sv*sideSign],[-su*sideSign,-sv*sideSign],
+      [fu*.78+su*sideSign*.63,fv*.78+sv*sideSign*.63],
+      [fu*.78-su*sideSign*.63,fv*.78-sv*sideSign*.63],[fu,fv],
+    ]
+    const before=dist(a.pos,viewer)
+    for(const [du,dv] of dirs){
+      const length=Math.hypot(du,dv)||1
+      const u=a.pos.u+du/length*amount,v=a.pos.v+dv/length*amount
+      if(!this.standable(u,v,a.pos.y))continue
+      if(dist({u,v,y:a.pos.y},viewer)<before-.001)continue
+      let clear=true
+      for(const b of this.people)if(b!==a&&dist({u,v,y:a.pos.y},b.pos)<BODY_GAP){clear=false;break}
+      if(!clear)continue
+      a.pos.u=u;a.pos.v=v
+      const q=shopPoint(u,v);a.pos.y=floorAt(q.x,q.z,a.pos.y) ?? a.pos.y
+      a.detour=undefined;a.blocked=0;a.best=Infinity;a.speed=0;a.action='walk';a.yielded=true
+      return
+    }
   }
   private updateOne(a:Customer,dt:number,viewer:Spot) {
     a.speed=0; a.time=this.time; a.action='idle'
+    if(a.reaction>0){a.reaction=Math.max(0,a.reaction-dt);return}
+    if(a.yielded){a.yielded=false;return}
+    if(a.arrivalDelay>0){a.arrivalDelay=Math.max(0,a.arrivalDelay-dt);return}
     if (a.index<a.path.length) {
       const [u,v]=a.path[a.index]
-      if (this.walk(a,spot(u,v),dt,viewer)) a.index++
+      if (this.walk(a,spot(u,v),dt,viewer)) {a.index++;a.best=Infinity;a.blocked=0;a.detour=undefined}
       return
     }
     a.age+=dt
@@ -166,8 +306,8 @@ export class ShopperSim {
         if (a.aisle==='tea') { a.start('order',[],2.75);a.focus=Math.PI;break }
         const s=this.slots[a.slot]
         if (!s) {
-          const way=a.aisle==='east'?eastOut:westOut
-          a.start('leave',[...way,[way[1][0],.12],...exit]);break
+          const way=wayOut(a)
+          a.start('leave',[...way,[way[1][0],.12],...exit,restStops[a.id]]);break
         }
         a.start('browse',[],1.1+this.random()*1.25)
         a.focus=s.side===1?Math.PI:0
@@ -205,7 +345,7 @@ export class ShopperSim {
       case 'order':
         a.action=a.progress<.57?'talk':'pay'
         if (a.progress>.74 && a.sku===null && a.cart.buyDrink(8+Math.floor(this.random()*3))) this.totals.drinks++
-        if (a.progress>=1) a.start('leave',[[-3.88,3.45],[-3.42,5.24],[-3.8,6.55]])
+        if (a.progress>=1) a.start('leave',[[a.id===3?-3.91:-2.95,3.7],restStops[a.id]])
         break
       case 'leave':
         if (a.sku!==null) a.start('snack',[],2.65)
@@ -224,7 +364,7 @@ export class ShopperSim {
         a.action='rise'
         if (a.progress>=1) {
           this.runner=undefined
-          a.start('leave',exit.slice(a.indexAfterCatch))
+          a.start('leave',[...exit,restStops[a.id]].slice(a.indexAfterCatch))
         }
         break
       case 'stroll':
@@ -234,7 +374,7 @@ export class ShopperSim {
         if (a.progress>=1) {
           a.visits++
           if (a.cart.cash<60) a.cart.cash=500
-          this.arrive(a,a.aisle==='tea'?teaIn:[[-.93,6.45],...entry])
+          this.arrive(a,a.aisle==='tea'?(a.id===3?teaIn:teaInSide):[[-.93,6.45],...entry])
         }
         break
     }
@@ -248,7 +388,7 @@ export class ShopperSim {
     this.route.update(dt,old==='till' ? this.line[0]?.pos ?? viewer : target?.pos ?? viewer)
     if (target && old!==this.route.phase) {
       if (this.route.phase==='punch') {
-        target.indexAfterCatch=Math.max(0,target.index-(target.path.length-exit.length))
+        target.indexAfterCatch=Math.max(0,target.index-(target.path.length-exit.length-1))
         target.start('bolt');target.focus=heading(target.pos,this.route.pos)
       } else if (this.route.phase==='down') {
         target.cart.reclaim();target.slot=-1
@@ -257,5 +397,5 @@ export class ShopperSim {
     }
   }
   get registerTotal() { return this.line[0]?.phase==='pay' ? this.line[0].cart.total : 0 }
-  get teaOrder() { return this.people[3].phase==='order' }
+  get teaOrder() { return this.people.some(a=>a.aisle==='tea'&&a.phase==='order') }
 }

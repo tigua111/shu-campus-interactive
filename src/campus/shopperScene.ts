@@ -1,18 +1,21 @@
 import * as THREE from 'three'
-import { COS, SIN, lowerShop, shopPoint } from './shopWalk'
+import { COS, SIN, lowerShop, shopPoint, shopLocal } from './shopWalk'
 import { dist, type Spot } from './storeRoute'
 import { GOODS } from './storeCart'
 import { makeStoreClerk } from './storeClerk'
 import { makeShopperActor } from './shopperActor'
 import { ShopperSim, type Customer } from './shopperSim'
 import { sfx } from './sfx'
+import type { TaskHooks } from './taskBodies'
 
 const angle=Math.atan2(SIN,COS)
-const role=(a:Customer)=>a.id===0?'老師':'同學'
+const faces = [80,81,82,86,87,85,88,89]
+const role=(a:Customer)=>faces[a.id]%5===0?'老師':'同學'
 function remark(a:Customer) {
+  if(a.reaction>0) return '欸！我還在買東西耶！'
   switch (a.phase) {
     case 'order':return a.sku===null?'微糖少冰，謝謝！':'我的飲料好了！'
-    case 'browse':return ['上課前先補點咖啡因。','午餐就靠你了。','下節課在哪一棟啊？'][a.id]
+    case 'browse':return ['上課前先補點咖啡因。','午餐就靠你了。','下節課在哪一棟啊？','這個有第二件六折嗎？'][a.id%4]
     case 'pay':return a.sku!==null ? `這個${GOODS[a.sku].name}，用載具。` : ''
     case 'snack':return a.action==='drink'?'活過來了。':'還好有買，餓死了。'
     case 'bolt':return a.speed && a.pos.u<13?'糟了，被發現了！':''
@@ -24,16 +27,36 @@ function remark(a:Customer) {
 /** The same instanced actor pass as the rest of campus. A single short line,
  * only for people in sight; no global mission banner or extra player controls. */
 export class ShopperScene {
-  private readonly cast=[80,81,82,86].map(makeShopperActor)
+  private readonly cast: ReturnType<typeof makeShopperActor>[] = []
   private readonly clerk=makeStoreClerk(79)
   private readonly label=document.createElement('div')
   private readonly speaker=document.createElement('b')
   private readonly text=document.createElement('span')
   private readonly projected=new THREE.Vector3()
-  constructor(readonly sim:ShopperSim,ui:HTMLElement,add:(root:THREE.Group)=>void,
+  constructor(readonly sim:ShopperSim,ui:HTMLElement,add:(root:THREE.Group,hooks?:TaskHooks)=>void,
     private readonly call:(event:'chase'|'down')=>void) {
     this.clerk.root.name='seven:second-register'
-    for(const actor of [...this.cast,this.clerk]) { actor.root.visible=false;add(actor.root) }
+    this.clerk.root.visible=false
+    add(this.clerk.root)
+    for(const a of sim.people) {
+      const actor=makeShopperActor(faces[a.id])
+      this.cast.push(actor)
+      actor.root.visible=false
+      const stepAside: NonNullable<TaskHooks['yield']> = (from,goal) => {
+        sim.yieldToPlayer(a,{...shopLocal(from.x,from.z),y:from.y},{...shopLocal(goal.x,goal.z),y:goal.y})
+        const q=shopPoint(a.pos.u,a.pos.v)
+        actor.root.position.set(q.x,a.pos.y+actor.root.userData.profile.groundOffset,q.z)
+      }
+      add(actor.root,{
+        radius:.25, yield:stepAside,
+        height:()=>a.phase==='fall'?1.03:1.81,
+        hit: (from,kind)=>{
+          if (a.phase==='fall'||a.phase==='rise'||a.reaction>0) return
+          stepAside(from,actor.root.position)
+          a.reaction=kind==='item'?.72:.61
+        },
+      })
+    }
     this.label.className='npc-speech shopper-line';this.label.hidden=true
     this.label.append(this.speaker,this.text);ui.append(this.label)
   }
@@ -61,7 +84,7 @@ export class ShopperScene {
       x=(.5+.5*p.x)*innerWidth;y=(.5-.5*p.y)*innerHeight
     }
     if(sim.route.phase==='chase'||sim.route.phase==='punch')speak(sim.route.pos,'店員','同學，你還沒結帳啦！',20,1.95)
-    for(const a of sim.people) speak(a.pos,role(a),remark(a),a===sim.runner?10:0,a.phase==='fall'?1.45:1.89)
+    for(const a of sim.people) speak(a.pos,role(a),remark(a),a.reaction>0?16:a===sim.runner?10:0,a.phase==='fall'?1.45:1.89)
     this.label.hidden=!line
     if(!line)return
     if(this.text.textContent!==line)this.text.textContent=line
@@ -76,11 +99,11 @@ export class ShopperScene {
     sim.update(dt,p)
     for(const a of sim.people) {
       const actor=this.cast[a.id], d=dist(a.pos,p)
-      actor.root.visible=d<25 && d>.37
+      actor.root.visible=d<25
       if(actor.root.visible)actor.update(a,dt)
     }
     const d=dist(r.pos,p)
-    clerk.root.visible=d<25 && d>.37
+    clerk.root.visible=d<25
     if(clerk.root.visible){
       const w=shopPoint(r.pos.u,r.pos.v), t=r.timer
       clerk.root.position.set(w.x,r.pos.y+clerk.root.userData.profile.groundOffset+.012,w.z)
@@ -90,7 +113,7 @@ export class ShopperScene {
         r.phase==='punch'?t*.48/.43:r.phase==='down'?Math.min(1,.48+t*.52/.28):0)
     }
     if(quiet){this.label.hidden=true;return}
-    if(paid!==sim.totals.purchases && d<5 || tea!==sim.totals.drinks && dist(sim.people[3].pos,p)<4)sfx.blip()
+    if(paid!==sim.totals.purchases && d<5 || tea!==sim.totals.drinks && sim.people.some(a=>a.aisle==='tea' && dist(a.pos,p)<4))sfx.blip()
     if(before!==r.phase && (d<10||sim.runner && dist(sim.runner.pos,p)<8)){
       if(r.phase==='chase')this.call('chase')
       if(r.phase==='punch')sfx.whoosh(true)

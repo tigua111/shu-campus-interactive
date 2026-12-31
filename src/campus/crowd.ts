@@ -7,6 +7,7 @@ import { HIT_FEEL, chargeAmount, crossedHitFrame, strikePlan } from './hitFeel'
 import { floorAt } from './westWalk'
 import { TourCast } from './tourCast'
 import { CrowdVoice } from './crowdVoice'
+import { TaskBodies, type TaskHooks } from './taskBodies'
 import { inWest } from './westWalk'
 import { wardrobeMaterials } from './crowdSurface'
 import * as THREE from 'three'
@@ -64,7 +65,7 @@ class CrowdRenderer {
     this.shadow = new THREE.InstancedMesh(
       circle,
       new THREE.MeshBasicMaterial({ color: 0x332637, transparent: true, opacity: 0.21, depthWrite: false }),
-      limit + 12,
+      limit + 16,
     )
     this.shadow.frustumCulled = false
     this.shadow.count = 0
@@ -74,7 +75,7 @@ class CrowdRenderer {
     if (!(o instanceof THREE.Mesh)) return
     let mesh = this.shapes.get(o.geometry)
     if (!mesh) {
-      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), (this.limit + 12) * 4)
+      mesh = new THREE.InstancedMesh(o.geometry, this.material(o.geometry), (this.limit + 16) * 4)
       mesh.frustumCulled = false
       mesh.count = 0
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -186,12 +187,30 @@ export class CampusCrowd {
   private talking: Walker | null = null
   private readonly voice = new CrowdVoice()
   setVoiceEnabled(on: boolean) { this.voice.enable(on) }
-  addActor(root: THREE.Group) { this.graphics.extras.push(root) }
+  readonly tasks: TaskBodies
+  private readonly flinches = new Map<THREE.Group,number>()
+  private taskActor(root: THREE.Group, hooks: TaskHooks = {}) {
+    this.tasks.register(() => {
+      if (!root.visible) return
+      const {x,y,z} = root.position
+      return {x, y:y-(root.userData.profile?.groundOffset ?? 0), z}
+    }, {hit:()=>this.flinches.set(root,this.sim.time), ...hooks})
+  }
+  addActor(root: THREE.Group, hooks?: TaskHooks) {
+    this.graphics.extras.push(root)
+    this.taskActor(root,hooks)
+  }
   setClerk(root: THREE.Group) { this.addActor(root) }
   punchBike?: () => boolean
   usingItem?: () => boolean
   get swinging() { return this.progress >= 0 }
   hitItem(from: THREE.Vector3, to: THREE.Vector3) {
+    const body = this.tasks.hitItem(from,to)
+    if (body) {
+      this.lastHit=body.id
+      this.showImpact('hit',.18); this.vibrate(16); sfx.punchHit(.85)
+      return true
+    }
     const dx = to.x - from.x, dz = to.z - from.z
     const length2 = Math.max(1e-8, dx*dx + dz*dz)
     for (const w of this.visible) {
@@ -218,10 +237,13 @@ export class CampusCrowd {
     private readonly blocked: () => boolean,
   ) {
     this.sim = new CrowdSim(world.obstacles)
+    this.tasks = new TaskBodies(this.sim.pavement,this.sim.people)
+    this.sim.externalBodies = this.tasks.active
+    for (const watcher of world.storyProps.protest?.watchers ?? []) this.taskActor(watcher.root,{radius:.31})
     this.seats = campusSeats(world.scene)
     this.fists = new FistView(world.scene)
     explorer.npcFilter = (from, to, floor) => story.blocking || this.blocked() || explorer.locked ? to :
-      this.sim.constrain(from, to, floor, !story.equipped)
+      this.tasks.constrain(from, this.sim.constrain(from, to, floor, !story.equipped), floor)
     this.sim.onImpact = (angle) => {
       explorer.knockBack(angle)
       sfx.thud()
@@ -463,7 +485,7 @@ export class CampusCrowd {
           this.hitResolved = true
           const charged = this.attackDuration === HIT_FEEL.chargedDurationSeconds
           const target = this.punchBike?.() ? { id: -1 } :
-            Math.abs(e.pitch) < 0.95 ? this.sim.strike(this.viewer, charged) : undefined
+            Math.abs(e.pitch) < 0.95 ? (this.tasks.strike(this.viewer) ?? this.sim.strike(this.viewer, charged)) : undefined
           if (target) {
             this.lastHit = target.id
             this.showImpact('hit', 0.12)
@@ -575,6 +597,12 @@ export class CampusCrowd {
     v.z = pos.z
     v.y = this.explorer.debugState().floor
     v.yaw = yaw + Math.PI
+    this.tasks.sync(v)
+    for (const [root,at] of this.flinches) {
+      const progress=Math.min(1,(this.sim.time-at)/.52)
+      root.rotation.z=progress===1 ? 0 : Math.sin(progress*Math.PI)*.16
+      if(progress===1) this.flinches.delete(root)
+    }
     const car = this.world.storyProps.car?.audi
     if (car && car.hits !== this.carHits) {
       this.carHits = car.hits
@@ -643,6 +671,7 @@ export class CampusCrowd {
   debug() {
     return {
       count: this.sim.people.length,
+      taskBodies: this.tasks.active.length,
       visible: this.visible.map((w) => w.id),
       focus: this.focus?.id ?? null,
       seatCount: this.seats.length,

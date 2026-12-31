@@ -21,7 +21,7 @@ export const PROJECTION_LINES = ['ＫＴＶ大學', '你再問一次 我還是�
 export interface StoryProps {
   guard: { person: Person; pistol: THREE.Group; holster: THREE.Object3D; muzzle: THREE.Object3D; home: THREE.Vector3; homeYaw: number; obstacle: Obstacle; lane: Obstacle[] } | null
   projector: { person: Person; screen: THREE.Mesh; beam: THREE.Mesh; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } | null
-  protest: { speaker: Person; left: Person; right: Person; bubbleAnchor: THREE.Object3D } | null
+  protest: { speaker: Person; left: Person; right: Person; watchers: Person[]; bubbleAnchor: THREE.Object3D } | null
   car: { audi: Audi; roofAnchor: THREE.Object3D } | null
   lift: { doors: THREE.Mesh[]; buttons: THREE.Mesh[]; anchor: THREE.Object3D } | null
 }
@@ -321,11 +321,14 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
     const left = side(-1.45, { shirt: 0x26282d, pants: 0x3b4a66, hair: 0x15110f }, '捨我其誰', '#b3121f')
     const right = side(1.45, { shirt: 0x3e5f8a, pants: 0x2a2c30, hair: 0x2a1f19 }, '守護世新', '#16181c')
     // 前方錯開兩排圍觀者，全部朝向講者；不放在講者正前方的中軸線，避免遮住喇叭與台詞。
+    const watchers: Person[] = []
     for (const [fw, lat, st] of [
       [6.65, -2.2, { shirt: 0x7a4c3a, pants: 0x303b52, hair: 0x211a18 }],
       [6.65, 2.2, { shirt: 0x4c6c5d, pants: 0x2d3038, hair: 0x161515 }],
-      [7.75, -1.05, { shirt: 0xc27b32, pants: 0x272a30, hair: 0x2d2019 }],
-      [7.75, 1.05, { shirt: 0x6b5e91, pants: 0x3b3a42, hair: 0x1d1716 }],
+      [8.15, -1.4, { shirt: 0xc27b32, pants: 0x272a30, hair: 0x2d2019 }],
+      [8.2, 1.45, { shirt: 0x6b5e91, pants: 0x3b3a42, hair: 0x1d1716 }],
+      [8.95, -3.5, { shirt: 0x435c88, pants: 0x303048, hair: 0x31261c }],
+      [9.18, 3.6, { shirt: 0xe0ce91, pants: 0x46465a, hair: 0x201e1d }],
     ] as const) {
       const q = at(fw, lat)
       const watcher = makePerson({ ...st, scale: 0.8, shoes: 0x303030 })
@@ -335,6 +338,7 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
       watcher.shoulderL.rotation.x = -0.22
       watcher.shoulderR.rotation.x = -0.22
       ctx.scene.add(watcher.root)
+      watchers.push(watcher)
     }
     for (const pr of [speaker, left, right]) pr.root.traverse(o => (o.castShadow = true))
     ctx.obstacles.push({ x: c.x, z: c.z, r: 0.45 })
@@ -342,7 +346,7 @@ function addProtest(ctx: PlazaCtx, out: StoryProps): void {
     // 泡泡放在講者右上方，不擋住後方海報
     bubbleAnchor.position.set(-1.95, 2.2, 0)
     speaker.root.add(bubbleAnchor)
-    out.protest = { speaker, left, right, bubbleAnchor }
+    out.protest = { speaker, left, right, watchers, bubbleAnchor }
   })
   // 銅像後方的海報看板（立柱＋紙本海報）
   ctx.capture('obj:yanlun-poster', `銅像後方海報「${RALLY_SIGN}」`, () => {

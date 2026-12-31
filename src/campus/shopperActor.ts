@@ -13,6 +13,7 @@ export interface ShopperFrame {
   progress: number
   sku: number | null
   shelfHeight?: number
+  reaction?: number
 }
 
 const angle = Math.atan2(SIN, COS)
@@ -38,7 +39,9 @@ export function makeShopperActor(id: number) {
     const p=shopPoint(pos.u,pos.v)
     root.position.set(p.x,pos.y+root.userData.profile.groundOffset,p.z)
     root.rotation.y=angle+yaw
-    animate(poses[action],frame.time,frame.speed,frame.distance,0,dt,t)
+    const flinch = (frame.reaction??0)>0 && action!=='fall' && action!=='rise'
+    animate(flinch ? 'recoil' : poses[action],frame.time,frame.speed,frame.distance,0,dt,
+      flinch ? 1-Math.min(1,frame.reaction!/.72) : t)
     if(hands.clipboard) hands.clipboard.visible=false
     if(hands.drink) hands.drink.visible=false
     if(action==='fall'||action==='rise') {
