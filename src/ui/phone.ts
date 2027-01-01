@@ -96,10 +96,10 @@ export class CampusPhone {
   }
   private time = () => {
     const now = new Date()
-    this.dialog.querySelector('.ph-status b')!.textContent = this.route === 'home' ? 'SHU' : timeLabel(now)
+    this.dialog.querySelector('.ph-status b')!.textContent = this.route === 'home' ? 'SHU' : timeLabel(now,true)
     if (this.route === 'home') {
-      this.root.querySelector('time')!.textContent = timeLabel(now)
-      this.root.querySelector('.ph-date')!.textContent = now.toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'long'})
+      this.root.querySelector('time')!.textContent = timeLabel(now,true)
+      this.root.querySelector('.ph-date')!.textContent = now.toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei',month:'long',day:'numeric',weekday:'long'})
     }
   }
   private hide() {

@@ -293,7 +293,7 @@ let FLUSH_WALLS: FlushWall[] | undefined
 function flushWalls(): FlushWall[] {
   return (FLUSH_WALLS ??= BUILDINGS.map(b => ({ id: b.id, pts: b.pts, top: b.id === 'J' ? baseOf(b.pts) + J_PODIUM.top : groundHeight(b.c.x, b.c.z) + b.h })))
 }
-/** 太陽相對焦點的位置（固定方向）與陰影相機的橫、縱軸（Camera.lookAt：z＝光源→反方向，x＝up×z，y＝z×x） */
+/** 太陽相對焦點的位置（隨校園時間更新）與陰影相機的橫、縱軸（Camera.lookAt：z＝光源→反方向，x＝up×z，y＝z×x） */
 const SUN_OFFSET = new THREE.Vector3(-140, 260, 110)
 const SUN_Z = SUN_OFFSET.clone().normalize()
 const SUN_RIGHT = new THREE.Vector3(0, 1, 0).cross(SUN_Z).normalize()
@@ -772,6 +772,13 @@ export class CampusWorld {
    * 焦點在光源座標系對齊陰影貼圖像素：陰影貼圖的像素格固定在世界座標上，
    * 走動或運鏡時陰影邊緣不會跟著爬動、閃爍（只有涵蓋範圍跟著移動）。
    */
+  setSunDirection(dir:THREE.Vector3): void {
+    SUN_Z.copy(dir).normalize()
+    SUN_OFFSET.copy(SUN_Z).multiplyScalar(320)
+    SUN_RIGHT.set(0,1,0).cross(SUN_Z).normalize()
+    SUN_UP.crossVectors(SUN_Z,SUN_RIGHT).normalize()
+    this.sun.position.copy(this.sun.target.position).add(SUN_OFFSET)
+  }
   setShadowFocus(x: number, z: number, wide: boolean): void {
     const s = this.sun.shadow.camera
     const size = wide ? 380 : 110
@@ -2582,6 +2589,7 @@ export class CampusWorld {
       head.setMatrixAt(i, m)
       this.obstacles.push({ x: p.x, z: p.z, r: 0.2 })
     })
+    head.name = 'campus:lamp-heads'
     this.scene.add(pole, head)
   }
 

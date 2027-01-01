@@ -1,3 +1,4 @@
+import { CampusClimate } from './campus/campusClimate'
 import { mobileBatches } from './campus/mobileBatches'
 import './styles/main.css'
 import { CampusAccess } from './ui/campusAccess'
@@ -417,10 +418,10 @@ async function boot(): Promise<void> {
   const tea = store && new TeaShop(world.scene, explorer, uiRoot, store.cart, addActor,
     () => campusBlocked() || store.cart.pending.length > 0 || !!carry?.view.busy, () => settings.voice,
     () => store.shoppers.teaOrder)
+  const climate = new CampusClimate(world,coarse,reduced)
   if (pipeline.enabled) {
     void installDaylight(renderer, world.scene).then(() => {
       if (world.scene.environment) {
-        for (const o of world.scene.children) if (o instanceof THREE.HemisphereLight) o.intensity = 0.26
         pipeline.reset()
       }
     }).catch(err => console.warn('日光環境未載入，保留半球光', err))
@@ -535,6 +536,7 @@ async function boot(): Promise<void> {
     world.update(elapsed)
     surfaces.update()
     pipeline.enclosed = !!visits?.inside || !!visits?.inCabin
+    climate.update(raw, explorer.camera, pipeline.enclosed, !cine.active && explorer.mode === 'overview', u.started || cine.active)
     if (cine.active) {
       // 電影導覽：只畫 3D 畫面（套電影濾鏡），不更新標籤、小地圖與字幕
       cine.render(raw)
@@ -626,7 +628,7 @@ async function boot(): Promise<void> {
 
   // 測試用唯讀掛鉤
   const renderStats = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, ratio: pixelRatio, measuredFps, hz: pacer.hz, shadow: world.sun.shadow.mapSize.x, maxDim, quality: settings.quality, fpsCap: settings.fps, music: settings.music })
-  ;(window as unknown as { __campus: unknown }).__campus = { explorer, world, story, crowd, store, tea, carry, phone, bike, rally, visits, pipeline, surfaces, scatter, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
+  ;(window as unknown as { __campus: unknown }).__campus = { climate, explorer, world, story, crowd, store, tea, carry, phone, bike, rally, visits, pipeline, surfaces, scatter, ui: u, cinema: cine, depthJitter: setDepthJitter, cinemaKey: TIMELINE_KEY, cinemaShots: SHOTS.map((s, i) => ({ id: s.id, t0: s.t0, t1: s.t1, cap: !!s.cap, angles: ANGLES.filter(a => a.shot === i).map(a => [a.t0, a.t1]) })), renderer, mobile, quality: () => pixelRatio, renderStats, settingsPanel: setp, THREE, geo: { onPaved, onOpenGround, insideSolid, isWalkable, walkHeight } }
   // 切換語言後重新整理：回到原本的模式與位置，設定面板也打開（只還原一次）
   const resume = takeResume()
   if (resume?.started) {

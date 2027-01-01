@@ -177,7 +177,7 @@ export class FilmGrade {
     // Lazy setup: survey, PBR upgrades, crowd and store must exist before
     // selecting glass and tree instances. Never allocate either on phones.
     const localDetail = !this.compact && !this.enclosed && mode !== 'overview' && !underShopRoof(c.position)
-    const solar = localDetail && r.shadowMap.enabled && r.shadowMap.type === THREE.PCFShadowMap && this.sun.castShadow
+    const solar = this.sun.intensity > .92 && localDetail && r.shadowMap.enabled && r.shadowMap.type === THREE.PCFShadowMap && this.sun.castShadow
     if (localDetail) this.glass ??= new PlanarGlass(this.scene)
     if (solar && !this.reduced) this.motes ??= new SunMotes(this.scene, this.sun)
     this.motes?.update(dt, solar && !this.reduced)
@@ -203,7 +203,7 @@ export class FilmGrade {
     m[8] = x - 2 * j.x
     m[9] = y - 2 * j.y
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
-    // The sun is fixed. Reuse the last stabilised shadow map at high refresh rates;
+    // The real-time sun moves slowly. Reuse the last stabilised shadow map at high refresh rates;
     // camera cuts and resizing always force a refresh, even on mobile.
     this.shadowAge += dt
     const auto = r.shadowMap.autoUpdate

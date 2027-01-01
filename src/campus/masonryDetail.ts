@@ -500,6 +500,13 @@ export function applyMasonryDetail(scene: THREE.Scene, stats: Record<string, num
       let target: PbrMaterial = baseMaterial as PbrMaterial
       if (sharedWithProtectedOrOther) {
         target = targets.get(key) ?? (baseMaterial.clone() as PbrMaterial)
+        // The plaza shares its radial brick finish with the restored footings.
+        // Material.clone drops custom GLSL: preserve that finish before layering
+        // world-space detail and rain/snow over the desktop copy.
+        if (!targets.has(key) && baseMaterial.name === 'plaza:radial-brick') {
+          target.onBeforeCompile = baseMaterial.onBeforeCompile
+          target.customProgramCacheKey = baseMaterial.customProgramCacheKey
+        }
         targets.set(key, target)
         assignMaterial(candidate.mesh, candidate.slot, target)
         if (target !== baseMaterial && target.userData.masonryDetailKey !== key) bump(stats, 'masonryClonedMaterials')

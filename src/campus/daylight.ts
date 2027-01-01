@@ -191,6 +191,13 @@ async function installDaylightInternal(renderer: THREE.WebGLRenderer, scene: THR
     pmrem.compileEquirectangularShader()
     pmremTarget = pmrem.fromEquirectangular(daylightTexture)
     const q = daylightRotation()
+    // Keep the diurnal sky: only the convolution is needed for reflections.
+    if (originalSkyMaterial?.name==='shu:weather-sky') {
+      scene.environment = pmremTarget.texture
+      scene.environmentRotation.setFromQuaternion(q.clone().invert())
+      daylightTexture.dispose(); pmrem.dispose()
+      return
+    }
     const r = rotationMatrix(q)
     const material = daylightSkyMaterial(daylightTexture, r, fogColor(scene))
 

@@ -75,7 +75,8 @@ export function calculator(root: HTMLElement) {
   return () => { root.onkeydown = null }
 }
 
-export function timeLabel(date: Date) {
+export function timeLabel(date: Date, taipei = false) {
+  if (taipei) return `${pad((date.getUTCHours()+8)%24)}:${pad(date.getUTCMinutes())}`
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 const pad = (n: number) => String(Math.floor(n)).padStart(2, '0')
@@ -86,7 +87,7 @@ export function clock(root: HTMLElement) {
   const [reset, toggle] = root.querySelectorAll('button')
   const current = root.querySelector('strong')!, out = root.querySelector('output')!
   const draw = () => {
-    const d = new Date(), now = `${timeLabel(d)}:${pad(d.getSeconds())}`
+    const d = new Date(), now = `${timeLabel(d,true)}:${pad(d.getSeconds())}`
     if (current.textContent !== now) current.textContent = now
     out.textContent = elapsedLabel(total + (start === undefined ? 0 : performance.now()-start))
   }
