@@ -29,6 +29,24 @@ describe('東區入口鋪面與北梯', () => {
     expect(walkHeight(119,-46,20)).toBeCloseTo(22.69)
     expect(walkHeight(119,-46,26.8)).toBeCloseTo(26.86)
   })
+  it('只拆傳播大廈校慶掛幅及側邊，保留原外牆與窗框',()=>{
+    const banner=['C/p_n6/0','C/p_n6/1']
+    const facade=['C/p_comm/3','C/p_comm/4','C/p_comm/15','C/p_n6/2','C/p_n6/3']
+    const east=new THREE.Group()
+    east.add(...packScene('east',[...banner,...facade]).children.slice())
+    expect(east.children).toHaveLength(banner.length+facade.length)
+    const keep=facade.map(name=>east.getObjectByName(name))
+    east.updateMatrixWorld(true)
+    const ray=new THREE.Raycaster(new THREE.Vector3(248,33,-3.14),new THREE.Vector3(1,0,.15).normalize(),0,5)
+    expect(ray.intersectObject(east,true)[0]?.object.name).toBe(banner[0])
+    finishEastRepairs(east,{obstacles:[]} as unknown as CampusWorld)
+    for(const name of banner) expect(east.getObjectByName(name)).toBeUndefined()
+    facade.forEach((name,i)=>expect(east.getObjectByName(name)).toBe(keep[i]))
+    for(const y of [28,33,38,41.5]) {
+      ray.ray.origin.y=y
+      expect(ray.intersectObject(east,true)[0]?.object.name).toBe('C/p_comm/4')
+    }
+  })
   it('延伸樹根至鋪面，不移動樹梢或重複安裝障礙',()=>{
     const east=new THREE.Group()
     east.add(...packScene('east',['A/p_hall/14','C/p_comm/11']).children.slice())

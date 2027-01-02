@@ -65,6 +65,9 @@ function rootTree(east:THREE.Group,world:CampusWorld) {
 export function finishEastRepairs(east:THREE.Group,world:CampusWorld) {
   if (east.userData.eastRepairsFinished) return
   east.userData.eastRepairsFinished=true
+  // 傳播大廈校慶掛幅：只拆印刷面與側邊，後面的拱窗屬於原建築。
+  east.getObjectByName('C/p_n6/0')?.removeFromParent()
+  east.getObjectByName('C/p_n6/1')?.removeFromParent()
   buildEntry(east)
   rootTree(east,world)
 }
