@@ -7,7 +7,7 @@ import { assembleThreejsShareSite, GameSharingValidationError } from './metadata
 // 佔位網域：pnpm release <正式網址> 會把 index.html 裡的分享預覽網址換成正式網址（scripts/make-release.mjs）
 const publicationOrigin = "https://example.com"
 const outputDirectory = "dist"
-const projectTitle = "世新大學・漫遊校園"
+const projectTitle = "世新GTA1"
 // Run the original script through the invoking package manager, preserving argument quoting.
 const packageManager = process.env.npm_execpath
 if (!packageManager) throw new Error('Run sharing through the package.json build script')

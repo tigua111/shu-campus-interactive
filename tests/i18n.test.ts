@@ -30,9 +30,13 @@ describe('介面翻譯字典（src/i18n/*.json）', () => {
       expect(bad).toEqual([])
     })
   }
-  it('英文與日文不殘留未翻譯的繁體中文（建築實體招牌名稱除外）', () => {
-    // 允許在譯文中保留的原文（實體招牌、刊物名）
-    const allow = /舍我樓|新聞人電子報|新聞人/g
+  it('各語系保留遊戲專名「世新GTA1」', () => {
+    expect(KEYS).toContain('世新GTA1')
+    for (const dict of Object.values(DICTS)) expect(dict['世新GTA1']).toBe('世新GTA1')
+  })
+  it('英文與日文不殘留未翻譯的繁體中文（專名除外）', () => {
+    // 允許在譯文中保留的原文（遊戲名、實體招牌、刊物名）
+    const allow = /世新GTA1|舍我樓|新聞人電子報|新聞人/g
     const han = /[\u4e00-\u9fff]/
     const leftEn = KEYS.filter(k => han.test(EN[k as keyof typeof EN].replace(allow, '')))
     expect(leftEn).toEqual([])

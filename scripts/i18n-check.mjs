@@ -90,7 +90,7 @@ try {
   await ready(page)
   await page.waitForTimeout(800)
   let i = await info(page)
-  check(i.html === 'en' && i.h1 === 'Shih Hsin University · Campus Walk' && /Campus Walk/.test(i.title), `?lang=en: <html lang=${i.html}>, start title “${i.h1}”, document title “${i.title}”`)
+  check(i.html === 'en' && i.h1 === '世新GTA1' && i.title === '世新GTA1', `?lang=en: <html lang=${i.html}>, start title “${i.h1}”, document title “${i.title}”`)
   check(i.startOpen && (await page.$$('.start-langs [data-start-lang]')).length === 4, 'start screen shows four language buttons')
   await shot(page, 'en-start')
 

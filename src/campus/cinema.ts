@@ -326,7 +326,7 @@ export const SHOTS: Shot[] = [
 ]
 
 export const TITLE = { kicker: 'SHIH HSIN UNIVERSITY', title: tk('世新大學'), sub: tk('一座依山而建的校園') }
-export const END_CARD = { title: tk('世新大學・漫遊校園'), sub: tk('從前校門，一路走到傳播大廈 C 棟') }
+export const END_CARD = { title: tk('世新GTA1'), sub: tk('從前校門，一路走到傳播大廈 C 棟') }
 
 export interface CinePose {
   pos: THREE.Vector3

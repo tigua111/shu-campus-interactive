@@ -46,7 +46,7 @@ export class Ui {
           <div class="start-main">
           <div class="start-logo">${LOGO_SVG}</div>
           <p class="eyebrow">SHIH HSIN UNIVERSITY · INTERACTIVE EDITION</p>
-          <h1>${t('世新大學・漫遊校園')}</h1>
+          <h1>${t('世新GTA1')}</h1>
           <p class="lede">${t('從木柵路上的粉色石造拱門出發，穿過山洞隧道、言論廣場與舍我樓，經過大禮堂與操場，一路走到新聞傳播學院所在的<strong>傳播大廈 C 棟</strong>。')}</p>
           </div>
           <div class="start-side">
@@ -65,7 +65,7 @@ export class Ui {
       </section>
       <header class="brand">
         <span class="brand-logo">${LOGO_SVG}</span>
-        <div><strong>${t('世新大學・漫遊校園')}</strong><em>${t('概念模型｜非精密測繪或正式路線指引')}</em></div>
+        <div><strong>${t('世新GTA1')}</strong><em>${t('概念模型｜非精密測繪或正式路線指引')}</em></div>
       </header>
       <nav class="modes" aria-label="${t('模式')}">
         <button type="button" data-mode="walk" class="is-active">${t('步行')}</button>

@@ -301,7 +301,7 @@ export class MobileShell {
         <div class="fs-card">
           <span class="fs-icon">${FS_SVG}</span>
           <h2>${t('想要全螢幕？')}</h2>
-          <p>${t('iPhone 的 Safari 不支援網頁全螢幕。點 Safari 的分享鈕 {icon} →「加入主畫面」，之後從主畫面的「世新漫遊」圖示開啟，就會隱藏網址列、以整個螢幕橫向遊玩。', { icon: SHARE_SVG })}</p>
+          <p>${t('iPhone 的 Safari 不支援網頁全螢幕。點 Safari 的分享鈕 {icon} →「加入主畫面」，之後從主畫面的「世新GTA1」圖示開啟，就會隱藏網址列、以整個螢幕橫向遊玩。', { icon: SHARE_SVG })}</p>
           <div class="fs-actions">
             <button type="button" class="btn primary" data-fs="ok">${t('知道了')}</button>
           </div>
