@@ -47,10 +47,10 @@ export class Ui {
           <div class="start-logo">${LOGO_SVG}</div>
           <p class="eyebrow">SHIH HSIN UNIVERSITY · INTERACTIVE EDITION</p>
           <h1>${t('世新GTA1')}</h1>
-          <p class="lede">${t('從木柵路上的粉色石造拱門出發，穿過山洞隧道、言論廣場與舍我樓，經過大禮堂與操場，一路走到新聞傳播學院所在的<strong>傳播大廈 C 棟</strong>。')}</p>
+          <p class="lede">${t('<strong>遊戲簡介｜</strong>到十八茶屋買杯飲料，邊逛世新校園邊用手機拍照。想來點刺激的？試試在超商逃單，看你能跑多久才被店員抓到！')}</p>
           </div>
           <div class="start-side">
-          <p class="disclaimer">${t('概念模型｜非精密測繪或正式路線指引')}<br>${t('互動版｜遊戲人物與情節純屬虛構')}</p>
+          <p class="disclaimer">${t('手機逃跑榜｜撐得越久，排名越高')}<br>${t('遊戲人物與情節純屬虛構')}</p>
           <div class="start-actions">
             <button type="button" class="btn primary" data-start="walk">${t('從前校門開始步行')}</button>
             <button type="button" class="btn" data-start="tour">${t('自動導覽')}</button>
